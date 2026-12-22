@@ -3,7 +3,7 @@
 (function(){
   "use strict";
 
-  const V="0.6.22";
+  const V="0.6.23";
   const TRIAL_LIMIT=7;
   const TIME_BY_BOX={9:20,12:25,15:30,18:45};
   const LS={
@@ -62,11 +62,17 @@
     return players.slice().sort((a,b)=>Number(complete(b))-Number(complete(a))||scoreOf(a)-scoreOf(b)||a.seat-b.seat).map((p,i,all)=>({p,eligible:complete(p),rank:complete(p)?all.findIndex(v=>complete(v)&&scoreOf(v)===scoreOf(p))+1:null}));
   }
   function aiLeader(){return arena.players.filter(p=>!p.is_ai&&p.status!=="abandoned").sort((a,b)=>a.seat-b.seat)[0];}
-  function tempoFor(bot){if(!arena.tempos.has(bot.owner_id)){
-    const bots=arena.players.filter(p=>p.is_ai).sort((a,b)=>a.seat-b.seat);
-    const i=Math.max(0,bots.findIndex(p=>p.owner_id===bot.owner_id));
-    arena.tempos.set(bot.owner_id, 0.95+i*0.15+Math.random()*0.13);
-  }return arena.tempos.get(bot.owner_id);}
+  // Randomly assign distinct, persistent thinking speeds for this match.
+  function tempoFor(bot){
+    if(!arena.tempos.has(bot.owner_id)){
+      const bots=arena.players.filter(p=>p.is_ai).sort((a,b)=>a.seat-b.seat);
+      const n=bots.length;
+      const speeds=Array.from({length:n},(_,i)=>n===1?1.05+Math.random()*1.05:0.95+1.15*i/(n-1)+Math.random()*0.06);
+      for(let i=speeds.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[speeds[i],speeds[j]]=[speeds[j],speeds[i]];}
+      bots.forEach((p,i)=>{if(!arena.tempos.has(p.owner_id))arena.tempos.set(p.owner_id,speeds[i]);});
+    }
+    return arena.tempos.get(bot.owner_id)??1.4;
+  }
   function lang(){ return q("lang")?.value || "sl"; }
   function nick(){ return (q("name")?.value || "").trim().replace(/\s+/g," ").slice(0,24); }
   function validNick(){ return nick().length>=2; }
@@ -341,20 +347,23 @@
       <div id="arenaPlayers" class="v060-playerGrid"></div>
       <section id="arenaFinal" class="v0622-final" hidden aria-live="polite"></section>
       <div id="arenaWatch" class="v060-watch" hidden>
-        <h3><span id="arenaWatchingLabel"></span>: <span id="arenaWatchingName">–</span></h3>
-        <div id="arenaWatchTiles" class="v060-watchTiles"></div>
-        <div id="arenaWatchRoll" class="v0622-dice" aria-label="Dice"></div>
-        <div class="v060-watchMeta">
-          <span>🎲 <b id="arenaWatchDice">–</b></span>
-          <span>🎯 <b id="arenaWatchTarget">–</b></span>
-          <span>📊 <b id="arenaWatchScore">–</b></span>
+        <div class="v0623-watchInfo">
+          <h3><span id="arenaWatchingLabel"></span>: <span id="arenaWatchingName">–</span></h3>
+          <div id="arenaWatchTiles" class="v060-watchTiles"></div>
+          <div class="v060-watchMeta">
+            <span>🎲 <b id="arenaWatchDice">–</b></span>
+            <span>🎯 <b id="arenaWatchTarget">–</b></span>
+            <span>📊 <b id="arenaWatchScore">–</b></span>
+          </div>
+          <p id="arenaWatchMessage"></p>
         </div>
-        <p id="arenaWatchMessage"></p>
+        <div class="v0623-rollTray">
+          <div id="arenaWatchRoll" class="v0623-diceRow" role="group" aria-label="Dice"></div>
+        </div>
       </div>
     </div>`;
 
     q("extrasMount")?.appendChild(panel);
-    document.querySelector("#playArea aside")?.appendChild(q("arenaWatch"));
     const country=q("arenaCountry");
     const saved=localStorage.getItem(countryKey)||"";
     country.addEventListener("change",()=>localStorage.setItem(countryKey,country.value));
@@ -654,7 +663,11 @@
     const valid=()=>arena.aiGeneration===generation && arena.matchId===id && arena.match?.status==="playing" && arena.match.current_round===round && arena.match.current_seat===bot.seat&&aiLeader()?.owner_id===arena.userId;
     arena.aiBusy=true;arena.aiTurnKey=turnKey;arena.aiFrameKey=turnKey;
     let open=Array.from({length:max},(_,i)=>i+1), penalty=0, serial=0;
-    const pace=tempoFor(bot);
+    const pace=tempoFor(bot)*(0.90+Math.random()*0.25);
+    // Occasionally a virtual player gets stuck looking for the right combination.
+    // Timeouts are caused by real elapsed time, not by altering the dice or strategy.
+    const hesitationAt=Math.random()<0.18?1+Math.floor(Math.random()*3):0;
+    const reserveMs=400;
     let writes=Promise.resolve();
     const paint=(vals=[],target=null,message="…")=>{
       if(!valid())return;
@@ -665,25 +678,38 @@
       writes=writes.then(()=>valid()?arena.db.saveState(id,{nickname:bot.nickname,roundNumber:round,openNumbers:frame.open_numbers,diceValues:frame.dice_values,target:frame.target,roundScore:frame.round_score,totalScore:scoreOf(bot),message:"@AI:"+bot.seat+":"+serialFor(frame)+":"+frame.message}):null).catch(console.warn);
     };
     const serialFor=f=>f.roll_serial;
-    const pause=ms=>wait(Math.max(0,Math.min(ms,((secondsLeft()??0)-1.0)*1000)));
+    const pause=async ms=>{
+      const remaining=Math.max(0,(secondsLeft()??0)*1000-reserveMs);
+      await wait(Math.min(ms,remaining));
+      return ms<remaining && valid() && (secondsLeft()??0)*1000>reserveMs;
+    };
+    let timedOut=false, lastVals=[],lastTarget=null;
     try{
-      paint();
-      await pause((650+Math.random()*650)*pace);
-      const result=await window.LiMATOAIEngine.playRound(max,bot.skill||"challenger");
-      for(const move of result.moves){
-        if(!valid()||(secondsLeft()??0)<=1.4)break;
+      paint([],null,word("Pripravlja met…","Preparing to roll…"));
+      if(!await pause((1500+Math.random()*1700)*pace))timedOut=true;
+      const result=!timedOut&&valid()?await window.LiMATOAIEngine.playRound(max,bot.skill||"challenger"):null;
+      for(const move of result?.moves||[]){
+        if(!valid())break;
+        if((secondsLeft()??0)*1000<=reserveMs){timedOut=true;break;}
         serial++;
         penalty+=move.switchPenalty||0;
-        paint(move.vals,move.target,word("Premišljuje…","Thinking…"));
-        await pause((1600+Math.random()*1500)*pace);
-        if(!valid()||(secondsLeft()??0)<=1)break;
-        if(!move.move){paint(move.vals,move.target,word("Ni možne poteze","No valid move"));await pause(700*pace);break;}
+        lastVals=move.vals;lastTarget=move.target;
+        paint(lastVals,lastTarget,word("Premišljuje…","Thinking…"));
+        const extra=serial===hesitationAt?9000+Math.random()*17000:0;
+        if(!await pause((3400+Math.random()*2800)*pace+extra)){timedOut=valid();break;}
+        if(!move.move){paint(lastVals,lastTarget,word("Ni možne poteze","No valid move"));await pause(1000*pace);break;}
         open=open.filter(n=>!move.move.includes(n));
-        paint(move.vals,move.target,"✓ "+move.move.join(" + "));
-        await pause((950+Math.random()*950)*pace);
+        paint(lastVals,lastTarget,"✓ "+move.move.join(" + "));
+        if(!open.length)break;
+        if(!await pause((1200+Math.random()*1500)*pace)){timedOut=valid();break;}
       }
       if(valid()){
-        await Promise.race([writes,wait(350)]);
+        if(timedOut){
+          // Reserve the final 400 ms for saving the actual remaining-tile score.
+          // No pending combination is closed once its thinking time is exhausted.
+          paint(lastVals,lastTarget,word("⏱ Čas je potekel – preostale številke štejejo.","⏱ Time ran out – remaining tiles count."));
+        }
+        await Promise.race([writes,wait(timedOut?100:350)]);
         if(valid())await arena.db.completeAITurn(id,bot.seat,round,open.reduce((x,y)=>x+y,0)+penalty);
       }
     }catch(e){if(valid())arena.aiTurnKey=null;console.warn("LiMATO Arena AI turn:",e);}
@@ -746,7 +772,20 @@
     const rollKey=key+":"+(st?.roll_serial??"")+":"+vals.join(",")+":"+(st?.roll_serial==null?(st?.open_numbers||[]).join(","):"");
     if(arena.watchRollKey!==rollKey){
       arena.watchRollKey=rollKey;
-      q("arenaWatchRoll").innerHTML=vals.map(v=>'<span class="v0622-die" role="img" aria-label="'+v+'">'+([[5],[1,9],[1,5,9],[1,3,7,9],[1,3,5,7,9],[1,3,4,6,7,9]][v-1].map(n=>'<i style="grid-area:'+Math.ceil(n/3)+'/'+((n-1)%3+1)+'"></i>').join(''))+'</span>').join("");
+      const tray=q("arenaWatchRoll");
+      tray.replaceChildren();
+      for(const v of vals){
+        // Reuse the exact same 3-D cube, trajectory and final face as the player's roll.
+        let die;
+        if(typeof cube==="function"&&!matchMedia("(prefers-reduced-motion: reduce)").matches)die=cube(v);
+        else if(typeof flatDie==="function"){
+          die=document.createElement("div");die.className="cubeWrap";
+          die.appendChild(flatDie(v));
+        }else{
+          die=document.createElement("span");die.className="v0622-die";die.textContent=String.fromCodePoint(0x267f+v);
+        }
+        die.setAttribute("role","img");die.setAttribute("aria-label",String(v));tray.appendChild(die);
+      }
       q("arenaWatchRoll").setAttribute("aria-label",word("Met: ","Roll: ")+vals.join(" + "));
     }
     q("arenaWatchDice").textContent=vals.join(" + ")||"–";

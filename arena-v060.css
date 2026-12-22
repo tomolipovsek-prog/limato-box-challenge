@@ -302,3 +302,45 @@
 @media(prefers-reduced-motion:reduce){.v0622-die{animation:none}.v0622-goldConfetti{display:none}}
 .v0622-die{display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);gap:2px;padding:5px}
 .v0622-die i{width:7px;height:7px;border-radius:50%;background:#29183c;align-self:center;justify-self:center}
+
+/* v0.6.23: original live spectator placement; player's 3D dice to the right. */
+#arenaWatch:not([hidden]){
+  display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);
+  gap:14px;align-items:stretch;padding:12px;
+}
+#arenaWatch .v0623-watchInfo{min-width:0}
+#arenaWatch .v060-watchTile{min-width:32px;padding:6px}
+#arenaWatch .v060-watchMeta{font-size:.92rem;gap:12px}
+#arenaWatchMessage{margin:8px 0 0;min-height:20px;overflow-wrap:anywhere}
+.v0623-rollTray{
+  min-width:0;min-height:120px;position:relative;overflow:hidden;
+  border:1px solid #55336e;border-radius:13px;
+  background:radial-gradient(ellipse at center,#3d2252,#12091d);
+  perspective:900px;display:grid;place-items:center;
+}
+.v0623-diceRow{
+  --watch-die:clamp(44px,5.2vw,74px);
+  display:flex;align-items:center;justify-content:center;flex-wrap:wrap;
+  gap:10px;padding:9px;min-width:0;width:100%;
+}
+#arenaWatchRoll .cubeWrap,#arenaWatchRoll .cube,#arenaWatchRoll .face,#arenaWatchRoll .flatDie{
+  width:var(--watch-die)!important;height:var(--watch-die)!important;
+  min-width:var(--watch-die)!important;max-width:var(--watch-die)!important;
+}
+#arenaWatchRoll .cubeWrap{flex:0 0 var(--watch-die)!important}
+#arenaWatchRoll .face,#arenaWatchRoll .flatDie{border-radius:calc(var(--watch-die)*.2)}
+#arenaWatchRoll .pip{width:calc(var(--watch-die)*.19);height:calc(var(--watch-die)*.19)}
+#arenaWatchRoll .front{transform:translateZ(calc(var(--watch-die)/2))}
+#arenaWatchRoll .back{transform:rotateY(180deg) translateZ(calc(var(--watch-die)/2))}
+#arenaWatchRoll .right{transform:rotateY(90deg) translateZ(calc(var(--watch-die)/2))}
+#arenaWatchRoll .left{transform:rotateY(-90deg) translateZ(calc(var(--watch-die)/2))}
+#arenaWatchRoll .top{transform:rotateX(90deg) translateZ(calc(var(--watch-die)/2))}
+#arenaWatchRoll .bottom{transform:rotateX(-90deg) translateZ(calc(var(--watch-die)/2))}
+@media(max-width:650px){
+  #arenaWatch:not([hidden]){gap:8px;grid-template-columns:minmax(0,1fr) minmax(0,1fr);padding:8px}
+  #arenaWatch .v060-watchTile{min-width:23px;padding:3px}
+  #arenaWatch .v060-watchMeta{font-size:.78rem;gap:5px}
+  .v0623-diceRow{--watch-die:clamp(31px,9vw,50px);gap:5px;padding:5px}
+  .v0623-rollTray{min-height:108px}
+  #arenaWatchingName{overflow-wrap:anywhere}
+}
