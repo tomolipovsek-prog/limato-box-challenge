@@ -270,3 +270,35 @@
 @supports(padding:max(0px)){
   body{padding-top:max(14px,env(safe-area-inset-top))}
 }
+
+/* v0.6.22 — spectators, country flags and final standings */
+.v0622-playerLabel,#arenaTurnName,#arenaWatchingName{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+#arenaTurnName,#arenaWatchingName{display:inline-flex}
+.v060-player .v0622-flag,.v0622-flag{display:inline-block;vertical-align:middle;width:32px;height:24px;flex:none;background-image:url("arena-flags-v0622.png");background-repeat:no-repeat}
+.v060-player .v0622-unknownFlag,.v0622-unknownFlag{display:inline-block;vertical-align:middle;flex:none}
+.v0622-playerName,.v060-player .v0622-playerName{display:inline;overflow-wrap:anywhere;min-width:0}
+.v0622-order{padding:9px 10px;margin:9px 0;border-radius:9px;background:#2c1b3e;color:#ffe0a2;font-size:.92rem;overflow-wrap:anywhere}
+#arenaWatch[hidden],#arenaFinal[hidden]{display:none!important}
+#arenaWatch{margin-top:14px;padding:10px}
+#arenaWatch .v060-watchTile{min-width:25px;padding:4px}
+#arenaWatch .v060-watchMeta{font-size:.84rem;gap:8px}
+.v0622-dice{min-height:44px;display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:7px;margin:9px 0 0}
+.v0622-die{display:inline-flex;align-items:center;justify-content:center;width:39px;height:39px;line-height:1;font-family:Arial,sans-serif;font-size:39px;color:#27173b;background:#fff9e9;border-radius:7px;box-shadow:0 3px 7px #0008;animation:v0622Roll .48s ease-out both}
+@keyframes v0622Roll{0%{transform:translateY(-13px) rotate(-35deg);opacity:.2}100%{transform:none;opacity:1}}
+.v0622-final{position:relative;margin:12px 0;padding:16px;border:2px solid #e8ba56;border-radius:16px;background:radial-gradient(ellipse at top,#503615,#21122f 70%);box-shadow:0 7px 25px #0007}
+.v0622-victory{text-align:center;margin:0 0 14px;color:#ffe7a4}
+.v0622-trophy{font-size:3.2rem}
+.v0622-victoryLabel{letter-spacing:.08em;font-weight:900;color:#ffd46f;font-size:1.05rem}
+.v0622-victory h2{font-size:clamp(1.7rem,5vw,3rem);margin:.35rem 0;color:#fff4ce;overflow-wrap:anywhere}
+.v0622-victoryScore{font-size:1.3rem}
+.v0622-tableWrap{overflow-x:auto;max-width:100%}
+.v0622-table{border-collapse:collapse;min-width:100%;font-size:.92rem;font-variant-numeric:tabular-nums;color:#f8eedb}
+.v0622-table caption{text-align:left;font-weight:800;padding:8px 0;color:#f0c55a}
+.v0622-table th,.v0622-table td{padding:8px 10px;border-bottom:1px solid #624181;text-align:center;white-space:nowrap}
+.v0622-table th[scope="row"]{text-align:left;white-space:normal;min-width:115px;max-width:205px}
+.v0622-table .v0622-winnerRow{background:#7d592942;color:#ffdf80}
+.v0622-goldConfetti{position:fixed;z-index:2000;top:-25px;width:9px;height:16px;pointer-events:none;animation:v0622GoldFall 3s ease-in forwards}
+@keyframes v0622GoldFall{to{transform:translate(24px,110vh) rotate(760deg);opacity:.5}}
+@media(prefers-reduced-motion:reduce){.v0622-die{animation:none}.v0622-goldConfetti{display:none}}
+.v0622-die{display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);gap:2px;padding:5px}
+.v0622-die i{width:7px;height:7px;border-radius:50%;background:#29183c;align-self:center;justify-self:center}

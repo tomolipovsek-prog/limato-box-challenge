@@ -3,7 +3,7 @@
 (function(){
   "use strict";
 
-  const V="0.6.0";
+  const V="0.6.22";
   const TRIAL_LIMIT=7;
   const TIME_BY_BOX={9:20,12:25,15:30,18:45};
   const LS={
@@ -41,9 +41,32 @@
     watchdogBusy:false,
     queueStartedAt:0,
     aiBusy:false,
-    aiTurnKey:null, aiFrame:null, refreshing:false, refreshAgain:false
+    aiTurnKey:null, aiFrame:null, aiFrameKey:null, aiGeneration:0, refreshing:false, refreshAgain:false, watchRollKey:null, celebratedMatch:null, orderMatch:null, tempos:new Map()
   };
 
+  const COUNTRY_CODES=["AD","AE","AF","AG","AI","AL","AM","AO","AQ","AR","AS","AT","AU","AW","AX","AZ","BA","BB","BD","BE","BF","BG","BH","BI","BJ","BL","BM","BN","BO","BQ","BR","BS","BT","BV","BW","BY","BZ","CA","CC","CD","CF","CG","CH","CI","CK","CL","CM","CN","CO","CR","CU","CV","CW","CX","CY","CZ","DE","DJ","DK","DM","DO","DZ","EC","EE","EG","EH","ER","ES","ET","FI","FJ","FK","FM","FO","FR","GA","GB","GD","GE","GF","GG","GH","GI","GL","GM","GN","GP","GQ","GR","GS","GT","GU","GW","GY","HK","HM","HN","HR","HT","HU","ID","IE","IL","IM","IN","IO","IQ","IR","IS","IT","JE","JM","JO","JP","KE","KG","KH","KI","KM","KN","KP","KR","KW","KY","KZ","LA","LB","LC","LI","LK","LR","LS","LT","LU","LV","LY","MA","MC","MD","ME","MF","MG","MH","MK","ML","MM","MN","MO","MP","MQ","MR","MS","MT","MU","MV","MW","MX","MY","MZ","NA","NC","NE","NF","NG","NI","NL","NO","NP","NR","NU","NZ","OM","PA","PE","PF","PG","PH","PK","PL","PM","PN","PR","PS","PT","PW","PY","QA","RE","RO","RS","RU","RW","SA","SB","SC","SD","SE","SG","SH","SI","SJ","SK","SL","SM","SN","SO","SR","SS","ST","SV","SX","SY","SZ","TC","TD","TF","TG","TH","TJ","TK","TL","TM","TN","TO","TR","TT","TV","TW","TZ","UA","UG","UM","US","UY","UZ","VA","VC","VE","VG","VI","VN","VU","WF","WS","YE","YT","ZA","ZM","ZW","XK"];
+  const countryKey="lbc-v0622-country";
+  const sl=()=>lang()==="sl";
+  const word=(a,b)=>sl()?a:b;
+  function selectedCountry(){return q("arenaCountry")?.value||"";}
+  function countryOf(p){return String(p?.country_code||(p?.owner_id===arena.userId?selectedCountry():"")||"").toUpperCase();}
+  function flagHTML(p){
+    const c=countryOf(p),i=COUNTRY_CODES.indexOf(c);
+    if(i<0)return '<span class="v0622-unknownFlag" title="'+word("Država ni navedena","Country not specified")+'">🌐</span>';
+    return '<span class="v0622-flag" role="img" aria-label="'+esc(c)+'" title="'+esc(c)+'" style="background-position:-'+(i%16*32)+'px -'+(Math.floor(i/16)*24)+'px"></span>';
+  }
+  function playerLabel(p){return flagHTML(p)+'<span class="v0622-playerName">'+esc(p?.nickname||"–")+'</span>';}
+  function scoreOf(p){const rs=Array.isArray(p.round_scores)?p.round_scores:[];return p.total_score==null?rs.reduce((a,b)=>a+Number(b||0),0):Number(p.total_score);}
+  function rankPlayers(players,rounds){
+    const complete=p=>p.status!=="abandoned"&&Array.isArray(p.round_scores)&&p.round_scores.length===rounds;
+    return players.slice().sort((a,b)=>Number(complete(b))-Number(complete(a))||scoreOf(a)-scoreOf(b)||a.seat-b.seat).map((p,i,all)=>({p,eligible:complete(p),rank:complete(p)?all.findIndex(v=>complete(v)&&scoreOf(v)===scoreOf(p))+1:null}));
+  }
+  function aiLeader(){return arena.players.filter(p=>!p.is_ai&&p.status!=="abandoned").sort((a,b)=>a.seat-b.seat)[0];}
+  function tempoFor(bot){if(!arena.tempos.has(bot.owner_id)){
+    const bots=arena.players.filter(p=>p.is_ai).sort((a,b)=>a.seat-b.seat);
+    const i=Math.max(0,bots.findIndex(p=>p.owner_id===bot.owner_id));
+    arena.tempos.set(bot.owner_id, 0.95+i*0.15+Math.random()*0.13);
+  }return arena.tempos.get(bot.owner_id);}
   function lang(){ return q("lang")?.value || "sl"; }
   function nick(){ return (q("name")?.value || "").trim().replace(/\s+/g," ").slice(0,24); }
   function validNick(){ return nick().length>=2; }
@@ -303,6 +326,7 @@
         <label><span id="arenaPlayersLabel"></span>
           <select id="arenaPlayerCount"><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></select>
         </label>
+        <label><span id="arenaCountryLabel"></span><select id="arenaCountry"></select></label>
         <button id="arenaFind" class="primary"></button>
         <button id="arenaCancel" hidden></button>
       </div>
@@ -313,10 +337,13 @@
         <div class="v060-turnwho"><span id="arenaTurnLabel"></span>: <strong id="arenaTurnName">–</strong> · <span id="arenaRoundLabel"></span> <b id="arenaRoundValue">–</b></div>
         <div id="arenaTimerWrap" class="v060-timer"><span id="arenaTimeLabel"></span><b id="arenaTimer">--:--</b></div>
       </div>
+      <div id="arenaOrder" class="v0622-order" aria-live="polite"></div>
       <div id="arenaPlayers" class="v060-playerGrid"></div>
+      <section id="arenaFinal" class="v0622-final" hidden aria-live="polite"></section>
       <div id="arenaWatch" class="v060-watch" hidden>
         <h3><span id="arenaWatchingLabel"></span>: <span id="arenaWatchingName">–</span></h3>
         <div id="arenaWatchTiles" class="v060-watchTiles"></div>
+        <div id="arenaWatchRoll" class="v0622-dice" aria-label="Dice"></div>
         <div class="v060-watchMeta">
           <span>🎲 <b id="arenaWatchDice">–</b></span>
           <span>🎯 <b id="arenaWatchTarget">–</b></span>
@@ -327,11 +354,25 @@
     </div>`;
 
     q("extrasMount")?.appendChild(panel);
+    document.querySelector("#playArea aside")?.appendChild(q("arenaWatch"));
+    const country=q("arenaCountry");
+    const saved=localStorage.getItem(countryKey)||"";
+    country.addEventListener("change",()=>localStorage.setItem(countryKey,country.value));
+    fillCountries(saved);
+    const stamp=()=>{const sub=document.querySelector(".brandWrap p");if(sub&&sub.textContent!=="Arena Beta v"+V)sub.textContent="Arena Beta v"+V;if(document.title!=="LiMATO Box Challenge v"+V)document.title="LiMATO Box Challenge v"+V;};
+    stamp();[200,800,1600].forEach(ms=>setTimeout(stamp,ms));
     q("arenaFind").onclick=startQueue;
     q("arenaCancel").onclick=cancelArena;
     pm.addEventListener("change",onPlayModeChanged);
   }
 
+  function fillCountries(value=selectedCountry()){
+    const el=q("arenaCountry");if(!el)return;
+    const names=new Intl.DisplayNames([sl()?"sl":"en"],{type:"region"});
+    el.replaceChildren(new Option(word("Ni navedena","Not specified"),""));
+    COUNTRY_CODES.map(c=>[c,names.of(c)||c]).sort((a,b)=>a[1].localeCompare(b[1],sl()?"sl":"en")).forEach(([c,n])=>el.add(new Option(n,c)));
+    el.value=COUNTRY_CODES.includes(value)?value:"";
+  }
   function onPlayModeChanged(){
     const isArena=q("playMode")?.value==="arena";
     if(q("arenaPanel")) q("arenaPanel").hidden=!isArena;
@@ -486,14 +527,16 @@
       q("arenaFind").disabled=true;
       q("arenaCancel").hidden=false;
       q("arenaMatch").hidden=true;
-
+      q("arenaWatch").hidden=true;q("arenaFinal").hidden=true;
+      q("arenaCountry").disabled=true;
+      arena.tempos.clear();arena.orderMatch=null;arena.celebratedMatch=null;
       const settings={
         nickname:nick(),
         maxNumber:+q("mode").value,
         rounds:+q("rounds").value,
         playerCount:+q("arenaPlayerCount").value,
         persona:q("persona").value,
-        completedGames:rawCompleted()
+        completedGames:rawCompleted(),countryCode:selectedCountry()
       };
       const r=await arena.db.joinQueue(settings);
       setArenaStatus(tx("searching",r?.out_waiting||1),"warn");
@@ -503,7 +546,7 @@
       arena.heartbeatTimer=setInterval(()=>arena.db.heartbeatQueue().catch(()=>{}),10000);
     }catch(e){
       console.error(e);setArenaStatus((e?.message||tx("arenaError")),"bad");
-      q("arenaFind").disabled=false;
+      q("arenaFind").disabled=false;q("arenaCountry").disabled=false;
     }
   }
 
@@ -530,7 +573,7 @@
     try{await arena.db?.cancelQueue()}catch(e){}
     arena.active=false;
     await stopArenaTimers(false);
-    q("arenaFind").disabled=false;q("arenaCancel").hidden=true;
+    q("arenaFind").disabled=false;q("arenaCancel").hidden=true;q("arenaCountry").disabled=false;
     setArenaStatus("");
   }
 
@@ -538,6 +581,8 @@
     clearInterval(arena.queueTimer);clearInterval(arena.heartbeatTimer);
     arena.queueTimer=arena.heartbeatTimer=null;
     arena.matchId=id;arena.active=true;
+    arena.aiFrame=null;arena.aiFrameKey=null;arena.watchRollKey=null;arena.orderMatch=null;
+    arena.tempos.clear();q("arenaFinal").hidden=true;q("arenaCountry").disabled=true;
     setArenaStatus(tx("matched"),"ok");
     q("arenaMatch").hidden=false;
     q("arenaCancel").hidden=false;
@@ -556,12 +601,13 @@
     try{
     const data=await arena.db.getMatch(id);
     if(arena.matchId!==id)return;
-    arena.match=data.match;arena.players=data.players;arena.states=data.states;arena.userId=data.userId;
+    arena.match=data.match;arena.players=data.players.slice().sort((a,b)=>a.seat-b.seat);arena.states=data.states;arena.userId=data.userId;
     arena.user=data.players.find(p=>p.owner_id===data.userId)||null;
     if(!arena.user){await exitMatch();return}
 
+    const nextKey=arena.matchId+":"+arena.match.current_round+":"+arena.match.current_seat;
+    if(arena.aiFrameKey!==nextKey){arena.aiFrame=null;arena.aiFrameKey=null;}
     renderArena();
-
     if(arena.match.status==="playing"){
       ["name","mode","rounds","persona","playMode"].forEach(id=>{const el=q(id);if(el)el.disabled=true});
     }
@@ -573,7 +619,7 @@
     if(current?.is_ai && arena.match.status==="playing"){
       arena.myTurn=false;
       disableCoreForSpectator();
-      driveAITurn(current,turnKey).catch(console.warn);
+      if(aiLeader()?.owner_id===arena.userId)driveAITurn(current,turnKey).catch(console.warn);
     }else if(isMine && (!arena.myTurn || arena.currentTurnKey!==turnKey)){
       arena.myTurn=true;arena.currentTurnKey=turnKey;arena.submittedTurnKey=null;
       beginMyTurn();
@@ -596,7 +642,7 @@
       q("arenaWatch").hidden=true;
       q("arenaTurnName").textContent="–";
       disableCoreForSpectator();
-      syncProfileCount();
+      renderFinal();syncProfileCount();
     }
     }finally{arena.refreshing=false;if(arena.refreshAgain){arena.refreshAgain=false;queueMicrotask(()=>refreshMatch().catch(console.warn));}}
   }
@@ -604,39 +650,71 @@
   async function driveAITurn(bot,turnKey){
     if(arena.aiBusy||arena.aiTurnKey===turnKey)return;
     if(!window.LiMATOAIEngine?.playRound){setArenaStatus("AI engine unavailable","bad");return;}
-    const id=arena.matchId, round=arena.match.current_round, max=arena.match.max_number;
-    const valid=()=>arena.matchId===id && arena.match?.status==="playing" && arena.match.current_round===round && arena.match.current_seat===bot.seat;
-    arena.aiBusy=true;arena.aiTurnKey=turnKey;
-    const pause=ms=>new Promise(r=>setTimeout(r,ms));
-    let open=Array.from({length:max},(_,i)=>i+1), penalty=0;
+    const id=arena.matchId, round=arena.match.current_round, max=arena.match.max_number, generation=++arena.aiGeneration;
+    const valid=()=>arena.aiGeneration===generation && arena.matchId===id && arena.match?.status==="playing" && arena.match.current_round===round && arena.match.current_seat===bot.seat&&aiLeader()?.owner_id===arena.userId;
+    arena.aiBusy=true;arena.aiTurnKey=turnKey;arena.aiFrameKey=turnKey;
+    let open=Array.from({length:max},(_,i)=>i+1), penalty=0, serial=0;
+    const pace=tempoFor(bot);
+    let writes=Promise.resolve();
     const paint=(vals=[],target=null,message="…")=>{
-      arena.aiFrame={open_numbers:open.slice(),dice_values:vals,target,round_score:open.reduce((x,y)=>x+y,0)+penalty,message};
-      renderWatchState(arena.aiFrame,max);
+      if(!valid())return;
+      arena.aiFrame={open_numbers:open.slice(),dice_values:vals,target,round_score:open.reduce((x,y)=>x+y,0)+penalty,message,roll_serial:serial};
+      renderWatchState(arena.aiFrame,max,turnKey);
+      // The elected human client publishes the bot's actual frame using its existing state row.
+      const frame=arena.aiFrame;
+      writes=writes.then(()=>valid()?arena.db.saveState(id,{nickname:bot.nickname,roundNumber:round,openNumbers:frame.open_numbers,diceValues:frame.dice_values,target:frame.target,roundScore:frame.round_score,totalScore:scoreOf(bot),message:"@AI:"+bot.seat+":"+serialFor(frame)+":"+frame.message}):null).catch(console.warn);
     };
+    const serialFor=f=>f.roll_serial;
+    const pause=ms=>wait(Math.max(0,Math.min(ms,((secondsLeft()??0)-1.0)*1000)));
     try{
       paint();
+      await pause((650+Math.random()*650)*pace);
       const result=await window.LiMATOAIEngine.playRound(max,bot.skill||"challenger");
       for(const move of result.moves){
-        if(!valid()||secondsLeft()<=1.5)break;
+        if(!valid()||(secondsLeft()??0)<=1.4)break;
+        serial++;
         penalty+=move.switchPenalty||0;
-        paint(move.vals,move.target,"🎲");
-        await pause(Math.min(1100,Math.max(0,(secondsLeft()-1)*1000)));
-        if(!valid()||secondsLeft()<=1)break;
-        if(!move.move)break;
+        paint(move.vals,move.target,word("Premišljuje…","Thinking…"));
+        await pause((1600+Math.random()*1500)*pace);
+        if(!valid()||(secondsLeft()??0)<=1)break;
+        if(!move.move){paint(move.vals,move.target,word("Ni možne poteze","No valid move"));await pause(700*pace);break;}
         open=open.filter(n=>!move.move.includes(n));
         paint(move.vals,move.target,"✓ "+move.move.join(" + "));
-        await pause(Math.min(1300+Math.random()*1100,Math.max(0,(secondsLeft()-1)*1000)));
+        await pause((950+Math.random()*950)*pace);
       }
-      if(valid())await arena.db.completeAITurn(id,bot.seat,round,open.reduce((x,y)=>x+y,0)+penalty);
-    }catch(e){arena.aiTurnKey=null;console.warn("LiMATO Arena AI turn:",e);}
-    finally{arena.aiBusy=false;arena.aiFrame=null;if(arena.matchId===id)await refreshMatch();}
+      if(valid()){
+        await Promise.race([writes,wait(350)]);
+        if(valid())await arena.db.completeAITurn(id,bot.seat,round,open.reduce((x,y)=>x+y,0)+penalty);
+      }
+    }catch(e){if(valid())arena.aiTurnKey=null;console.warn("LiMATO Arena AI turn:",e);}
+    finally{if(arena.aiGeneration===generation){arena.aiBusy=false;if(arena.matchId===id)await refreshMatch();}}
   }
 
-  function flag(code){return /^[A-Z]{2}$/.test(code||"")?String.fromCodePoint(...[...code].map(c=>127397+c.charCodeAt(0))):"";}
+  function renderFinal(){
+    const m=arena.match, el=q("arenaFinal"); if(!m||m.status!=="finished"||!el)return;
+    const ranked=rankPlayers(arena.players,m.rounds);
+    const winners=ranked.filter(x=>x.rank===1);
+    el.hidden=false;
+    const cols=Array.from({length:m.rounds},(_,i)=>'<th scope="col">R'+(i+1)+'</th>').join("");
+    const rows=ranked.map(({p,rank,eligible})=>{
+      const rs=p.round_scores||[];
+      const cells=Array.from({length:m.rounds},(_,i)=>'<td>'+esc(rs[i]??"–")+'</td>').join("");
+      return '<tr class="'+(rank===1?"v0622-winnerRow":"")+'"><td>'+ (rank??"–")+'</td><th scope="row">'+playerLabel(p)+(eligible?"":'<small> '+word("Ni končal","DNF")+'</small>')+'</th>'+cells+'<td>'+esc(rs.length)+'/'+m.rounds+'</td><td>'+esc(rs.filter(x=>Number(x)===0).length)+'</td><td><strong>'+esc(scoreOf(p))+'</strong></td></tr>';
+    }).join("");
+    el.innerHTML='<div class="v0622-victory"><div class="v0622-trophy">🏆</div><div class="v0622-victoryLabel">'+(winners.length>1?word("DELJENO PRVO MESTO","JOINT WINNERS"):winners.length?word("ZMAGOVALEC","WINNER"):word("TEKMA KONČANA","MATCH FINISHED"))+'</div><h2>'+winners.map(x=>playerLabel(x.p)).join(' · ')+'</h2>'+(winners.length?'<strong class="v0622-victoryScore">'+scoreOf(winners[0].p)+' '+word("točk","points")+'</strong>':'')+'</div><div class="v0622-tableWrap"><table class="v0622-table"><caption>'+word("Končni vrstni red · manj točk je bolje","Final standings · lower is better")+'</caption><thead><tr><th>#</th><th>'+word("Igralec","Player")+'</th>'+cols+'<th>'+word("Runde","Rounds")+'</th><th>'+word("Ničle","Zeros")+'</th><th>'+word("Skupaj","Total")+'</th></tr></thead><tbody>'+rows+'</tbody></table></div>';
+    if(arena.celebratedMatch!==arena.matchId){arena.celebratedMatch=arena.matchId;
+      if(winners.length&&!matchMedia("(prefers-reduced-motion: reduce)").matches){
+        for(let i=0;i<42;i++){const c=document.createElement("i");c.className="v0622-goldConfetti";c.style.left=Math.random()*100+"vw";c.style.background=["#fff0a0","#e8b447","#c78c21","#fff8d3"][i%4];c.style.animationDelay=Math.random()*0.9+"s";document.body.appendChild(c);setTimeout(()=>c.remove(),4200);}
+      }
+      el.scrollIntoView({behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"instant":"smooth",block:"nearest"});
+    }
+  }
+
   function renderArena(){
     const m=arena.match;if(!m)return;
     const current=arena.players.find(p=>p.seat===m.current_seat);
-    q("arenaTurnName").textContent=m.status==="playing"?(current?.nickname||"–"):"–";
+    q("arenaTurnName").innerHTML=m.status==="playing"&&current?playerLabel(current):"–";
+    q("arenaOrder").textContent=(m.seat_draw_seed?word("Izžrebani vrstni red: ","Drawn order: "):word("Vrstni red igranja: ","Playing order: "))+arena.players.map(p=>p.seat+". "+p.nickname).join(" → ");
     q("arenaRoundValue").textContent=`${m.current_round}/${m.rounds}`;
 
     q("arenaPlayers").innerHTML=arena.players.map(p=>{
@@ -644,32 +722,42 @@
       const score=p.total_score??(rs.reduce((a,b)=>a+(+b||0),0));
       const classes=["v060-player",p.owner_id===arena.userId?"me":"",p.seat===m.current_seat&&m.status==="playing"?"current":""].filter(Boolean).join(" ");
       const state=p.status==="finished"?"končal":p.status==="abandoned"?"odstopil":`${rs.length}/${m.rounds}`;
-      return `<div class="${classes}"><span>${p.is_ai?flag(p.country_code)+" ":""}${esc(p.nickname)} ${p.owner_id===arena.userId?"· "+tx("you"):""}</span><small>#${p.seat} · ${state} · ${score}</small></div>`;
+      return `<div class="${classes}"><div class="v0622-playerLabel">${playerLabel(p)} ${p.owner_id===arena.userId?"· "+tx("you"):""}</div><small>#${p.seat} · ${state} · ${score}</small></div>`;
     }).join("");
 
-    const st=arena.states.find(x=>x.owner_id===current?.owner_id);
+    const key=arena.matchId+":"+m.current_round+":"+m.current_seat;
+    const st=arena.states.find(x=>x.owner_id===current?.owner_id&&Number(x.round_number)===Number(m.current_round)&&!String(x.message||"").startsWith("@AI:"));
+    const aiState=arena.states.find(x=>x.owner_id===aiLeader()?.owner_id&&Number(x.round_number)===Number(m.current_round)&&String(x.message||"").startsWith("@AI:"+current?.seat+":"));
     const watch=q("arenaWatch");
     if(m.status==="playing" && current && current.owner_id!==arena.userId){
       watch.hidden=false;
-      q("arenaWatchingName").textContent=current.nickname;
-      renderWatchState(current.is_ai?arena.aiFrame:st,m.max_number);
+      q("arenaWatchingName").innerHTML=playerLabel(current);
+      const frame=current.is_ai?(arena.aiFrameKey===key?arena.aiFrame:(aiState?{...aiState,roll_serial:Number(aiState.message.split(":")[2]),message:aiState.message.split(":").slice(3).join(":")}:null)):st;
+      renderWatchState(frame,m.max_number,key);
     }else watch.hidden=true;
 
     updateCountdownDisplay();
   }
 
-  function renderWatchState(st,maxNumber){
+  function renderWatchState(st,maxNumber,key){
     const open=new Set(Array.isArray(st?.open_numbers)?st.open_numbers:Array.from({length:maxNumber},(_,i)=>i+1));
     q("arenaWatchTiles").innerHTML=Array.from({length:maxNumber},(_,i)=>i+1).map(n=>`<span class="v060-watchTile ${open.has(n)?"":"closed"}">${n}</span>`).join("");
-    q("arenaWatchDice").textContent=(st?.dice_values||[]).join(" + ")||"–";
-    q("arenaWatchTarget").textContent=st?.target??"–";
+    const vals=Array.isArray(st?.dice_values)?st.dice_values.map(Number).filter(n=>Number.isInteger(n)&&n>=1&&n<=6):[];
+    const rollKey=key+":"+(st?.roll_serial??"")+":"+vals.join(",")+":"+(st?.roll_serial==null?(st?.open_numbers||[]).join(","):"");
+    if(arena.watchRollKey!==rollKey){
+      arena.watchRollKey=rollKey;
+      q("arenaWatchRoll").innerHTML=vals.map(v=>'<span class="v0622-die" role="img" aria-label="'+v+'">'+([[5],[1,9],[1,5,9],[1,3,7,9],[1,3,5,7,9],[1,3,4,6,7,9]][v-1].map(n=>'<i style="grid-area:'+Math.ceil(n/3)+'/'+((n-1)%3+1)+'"></i>').join(''))+'</span>').join("");
+      q("arenaWatchRoll").setAttribute("aria-label",word("Met: ","Roll: ")+vals.join(" + "));
+    }
+    q("arenaWatchDice").textContent=vals.join(" + ")||"–";
+    q("arenaWatchTarget").textContent=st?.target??(vals.length?vals.reduce((a,b)=>a+b,0):"–");
     q("arenaWatchScore").textContent=st?.round_score??"–";
     q("arenaWatchMessage").textContent=st?.message||tx("syncing");
   }
 
   async function beginMyTurn(){
     if(!arena.user||!arena.match)return;
-    enableCoreForMyTurn();
+    arena.lastDice=[];enableCoreForMyTurn();
 
     // Restore rounds that may have been timed out while this browser was away.
     const serverScores=Array.isArray(arena.user.round_scores)?arena.user.round_scores.map(Number):[];
@@ -716,7 +804,7 @@
   }
 
   function updateCountdownDisplay(){
-    const left=secondsLeft();
+    const left=arena.match?.status==="finished"?0:secondsLeft();
     if(!q("arenaTimer"))return;
     if(left===null){q("arenaTimer").textContent="00:00";return;}
     const sec=Math.max(0,Math.ceil(left));
@@ -764,13 +852,14 @@
   function snapshot(){
     if(!arena.active||!arena.myTurn||!arena.matchId||!arena.db)return;
     const open=[...document.querySelectorAll("#tiles .tile.open")].map(x=>+x.textContent).filter(Number.isFinite);
+    if(arena.submittedTurnKey===arena.currentTurnKey)return;
     const targetText=q("target")?.textContent;
     const target=targetText && targetText!=="–" ? +targetText : null;
     const roundScore=+q("score")?.textContent||0;
     const totalScore=+q("total")?.textContent||0;
     arena.db.saveState(arena.matchId,{
       nickname:nick(),roundNumber:arena.match?.current_round||1,
-      openNumbers:open,diceValues:arena.lastDice,target,
+      openNumbers:open,diceValues:q("dice")?.children.length?arena.lastDice:[],target,
       roundScore,totalScore,message:q("message")?.textContent||""
     }).catch(()=>{});
   }
@@ -864,10 +953,11 @@
   async function exitMatch(){
     clearInterval(arena.matchTimer);clearInterval(arena.countdownTimer);
     arena.matchTimer=arena.countdownTimer=null;
+    arena.aiGeneration++;arena.aiFrame=null;arena.aiFrameKey=null;
     if(arena.channel) await arena.db?.unsubscribe(arena.channel);
     arena.channel=null;arena.matchId=null;arena.match=null;arena.players=[];arena.states=[];
     arena.myTurn=false;arena.active=false;arena.currentTurnKey=null;arena.submittedTurnKey=null;arena.aiTurnKey=null;arena.aiBusy=false;
-    q("arenaMatch").hidden=true;q("arenaFind").disabled=false;q("arenaCancel").hidden=true;
+    q("arenaMatch").hidden=true;q("arenaWatch").hidden=true;q("arenaFinal").hidden=true;q("arenaCountry").disabled=false;q("arenaFind").disabled=false;q("arenaCancel").hidden=true;
     ["name","mode","rounds","persona","playMode"].forEach(id=>{const el=q(id);if(el)el.disabled=false});
     q("arenaCancel").textContent=tx("cancel");
   }
@@ -888,7 +978,7 @@
   function translateV060(){
     if(q("arenaTitle")){
       q("arenaTitle").textContent=tx("arena");q("arenaSub").textContent=tx("arenaSub");
-      q("arenaPlayersLabel").textContent=tx("players");q("arenaFind").textContent=tx("find");q("arenaCancel").textContent=tx("cancel");
+      q("arenaCountryLabel").textContent=word("Država (neobvezno)","Country (optional)");fillCountries();q("arenaPlayersLabel").textContent=tx("players");q("arenaFind").textContent=tx("find");q("arenaCancel").textContent=arena.match?.status==="finished"?word("ZAPRI ARENO","CLOSE ARENA"):tx("cancel");
       q("arenaTurnLabel").textContent=tx("turn");q("arenaRoundLabel").textContent=tx("round");q("arenaTimeLabel").textContent=tx("time");
       q("arenaWatchingLabel").textContent=tx("watching");
       const pm=q("playMode"); if(pm){const old=pm.querySelector('option[value="online"]'),a=pm.querySelector('option[value="arena"]');if(old)old.textContent=tx("inviteMode");if(a)a.textContent=tx("arenaMode")}

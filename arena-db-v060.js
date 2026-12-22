@@ -75,6 +75,15 @@ async function verifyEmailIdentity(email, token){
 async function joinQueue(settings){
   const u=await ensureAuth();
   await upsertProfile(settings.nickname, settings.completedGames||0);
+  if(typeof settings.countryCode==="string"){
+    const value=/^[A-Z]{2}$/.test(settings.countryCode)?settings.countryCode:null;
+    // Older databases have no country_code column; inspect the profile without requesting an unknown column.
+    const {data:profile,error:profileError}=await sb.from("lbc_profiles").select("*").eq("owner_id",u.id).maybeSingle();
+    if(!profileError && profile && Object.prototype.hasOwnProperty.call(profile,"country_code")){
+      const {error:countryError}=await sb.from("lbc_profiles").update({country_code:value}).eq("owner_id",u.id);
+      if(countryError) console.warn("Country preference not saved",countryError.code);
+    }
+  }
   const {data,error}=await sb.rpc("lbc_arena_join_queue",{
     p_nickname:settings.nickname,
     p_max_number:Number(settings.maxNumber),
