@@ -3,9 +3,9 @@
 (function(){
   "use strict";
 
-  const V="0.6.23";
+  const V="0.6.25";
   const TRIAL_LIMIT=7;
-  const TIME_BY_BOX={9:20,12:25,15:30,18:45};
+  const TIME_BY_BOX={9:40,12:45,15:50,18:60};
   const LS={
     nick:"lbc-v060-nickname",
     baseline:"lbc-v060-trial-baseline",
@@ -40,12 +40,23 @@
     snapshotTimer:null,
     watchdogBusy:false,
     queueStartedAt:0,
-    aiBusy:false,
+    serverOffset:0, startTimer:null, submitTimer:null, pending:null, frameWrites:Promise.resolve(),
+    flow:0,polling:false,aiBusy:false,
     aiTurnKey:null, aiFrame:null, aiFrameKey:null, aiGeneration:0, refreshing:false, refreshAgain:false, watchRollKey:null, celebratedMatch:null, orderMatch:null, tempos:new Map()
   };
 
+  const serverNow=()=>Date.now()+arena.serverOffset;
+  const drawing=m=>m?.status==="playing"&&Date.parse(m.draw_until)>serverNow();
+  function sortedPlayers(players,m){
+    const order=m.turn_order||[];
+    return players.slice().sort((a,b)=>order.length?order.indexOf(a.seat)-order.indexOf(b.seat):a.seat-b.seat);
+  }
+  function lockArena(locked){
+    ["name","mode","rounds","persona","playMode","arenaPlayerCount","arenaCountry","v062Difficulty"].forEach(id=>{
+      if(q(id))q(id).disabled=locked;
+    });
+  }
   const COUNTRY_CODES=["AD","AE","AF","AG","AI","AL","AM","AO","AQ","AR","AS","AT","AU","AW","AX","AZ","BA","BB","BD","BE","BF","BG","BH","BI","BJ","BL","BM","BN","BO","BQ","BR","BS","BT","BV","BW","BY","BZ","CA","CC","CD","CF","CG","CH","CI","CK","CL","CM","CN","CO","CR","CU","CV","CW","CX","CY","CZ","DE","DJ","DK","DM","DO","DZ","EC","EE","EG","EH","ER","ES","ET","FI","FJ","FK","FM","FO","FR","GA","GB","GD","GE","GF","GG","GH","GI","GL","GM","GN","GP","GQ","GR","GS","GT","GU","GW","GY","HK","HM","HN","HR","HT","HU","ID","IE","IL","IM","IN","IO","IQ","IR","IS","IT","JE","JM","JO","JP","KE","KG","KH","KI","KM","KN","KP","KR","KW","KY","KZ","LA","LB","LC","LI","LK","LR","LS","LT","LU","LV","LY","MA","MC","MD","ME","MF","MG","MH","MK","ML","MM","MN","MO","MP","MQ","MR","MS","MT","MU","MV","MW","MX","MY","MZ","NA","NC","NE","NF","NG","NI","NL","NO","NP","NR","NU","NZ","OM","PA","PE","PF","PG","PH","PK","PL","PM","PN","PR","PS","PT","PW","PY","QA","RE","RO","RS","RU","RW","SA","SB","SC","SD","SE","SG","SH","SI","SJ","SK","SL","SM","SN","SO","SR","SS","ST","SV","SX","SY","SZ","TC","TD","TF","TG","TH","TJ","TK","TL","TM","TN","TO","TR","TT","TV","TW","TZ","UA","UG","UM","US","UY","UZ","VA","VC","VE","VG","VI","VN","VU","WF","WS","YE","YT","ZA","ZM","ZW","XK"];
-  const countryKey="lbc-v0622-country";
   const sl=()=>lang()==="sl";
   const word=(a,b)=>sl()?a:b;
   function selectedCountry(){return q("arenaCountry")?.value||"";}
@@ -55,13 +66,28 @@
     if(i<0)return '<span class="v0622-unknownFlag" title="'+word("Država ni navedena","Country not specified")+'">🌐</span>';
     return '<span class="v0622-flag" role="img" aria-label="'+esc(c)+'" title="'+esc(c)+'" style="background-position:-'+(i%16*32)+'px -'+(Math.floor(i/16)*24)+'px"></span>';
   }
-  function playerLabel(p){return flagHTML(p)+'<span class="v0622-playerName">'+esc(p?.nickname||"–")+'</span>';}
-  function scoreOf(p){const rs=Array.isArray(p.round_scores)?p.round_scores:[];return p.total_score==null?rs.reduce((a,b)=>a+Number(b||0),0):Number(p.total_score);}
-  function rankPlayers(players,rounds){
-    const complete=p=>p.status!=="abandoned"&&Array.isArray(p.round_scores)&&p.round_scores.length===rounds;
-    return players.slice().sort((a,b)=>Number(complete(b))-Number(complete(a))||scoreOf(a)-scoreOf(b)||a.seat-b.seat).map((p,i,all)=>({p,eligible:complete(p),rank:complete(p)?all.findIndex(v=>complete(v)&&scoreOf(v)===scoreOf(p))+1:null}));
+  function playerLabel(p){
+    const c=countryOf(p), name=window.LBCIdentity?.displayName(c);
+    return '<span class="vg-mark">'+flagHTML(p)+(name?'<span class="vg-land">'+esc(name)+'</span>':"")+'</span>'+'<span class="v0622-playerName">'+esc(p?.nickname||"–")+'</span>';}
+  function scoreOf(p){const rs=Array.isArray(p.round_scores)?p.round_scores:[];return rs.reduce((a,b)=>a+Number(b||0),0);}
+  function completedRounds(p,rounds){
+    return Array.isArray(p.round_scores)&&p.round_scores.length===Number(rounds)&&p.round_scores.every(v=>Number.isInteger(v)&&v>=0&&v<=999);
   }
-  function aiLeader(){return arena.players.filter(p=>!p.is_ai&&p.status!=="abandoned").sort((a,b)=>a.seat-b.seat)[0];}
+  function finalIntegrity(players,match){
+    const expected=Number(match?.player_count);
+    const missing=players.filter(p=>p.status!=="abandoned"&&!completedRounds(p,match?.rounds));
+    const absent=Number.isInteger(expected)&&expected>0?Math.max(0,expected-players.length):0;
+    const valid=players.length===expected&&new Set(players.map(p=>p.seat)).size===expected
+      &&players.every(p=>Number.isInteger(p.seat)&&p.seat>=1&&p.seat<=expected)
+      &&players.some(p=>p.status!=="abandoned");
+    return {ok:valid&&missing.length===0&&absent===0,missing,absent};
+  }
+  function rankPlayers(players,rounds){
+    const complete=p=>p.status!=="abandoned"&&completedRounds(p,rounds);
+    const ordered=players.slice().sort((a,b)=>Number(complete(b))-Number(complete(a))||Number(a.status==="abandoned")-Number(b.status==="abandoned")||scoreOf(a)-scoreOf(b)||a.seat-b.seat);
+    return ordered.map(p=>({p,eligible:complete(p),rank:complete(p)?ordered.findIndex(v=>complete(v)&&scoreOf(v)===scoreOf(p))+1:null}));
+  }
+  function aiLeader(){return arena.players.filter(p=>!p.is_ai&&p.status!=="abandoned"&&!p.left_at).sort((a,b)=>a.seat-b.seat)[0];}
   // Randomly assign distinct, persistent thinking speeds for this match.
   function tempoFor(bot){
     if(!arena.tempos.has(bot.owner_id)){
@@ -162,6 +188,14 @@
   function extendComments(){
     try{
       if(typeof A==="undefined") return;
+      A.sl.professor.push(
+        "Zapiši si v mislih dve vsoti. Katera ti pusti več možnosti?",
+        "V salonu imamo šestilko, pero in točno toliko časa, kot ga kaže ura.",
+        "Pri dveh kockah ima sedmica šest poti, dvojka le eno.",
+        "Še preden spustiš pero, preveri vsoto odprtih številk."
+      );
+      A.sl.comic.push("Sveča bo še gorela. Za uro pa ne jamčim.","Za ta met bi še zvezdoslovec dvakrat pogledal v nebo.");
+      A.en.professor.push("With two dice there are six ways to make seven, but only one to make two.","Before you put the quill down, check the sum of the open tiles.");
       const extraSL={
         friend:[
           "Ajde, mirno. Ena dobra poteza in si nazaj v igri.",
@@ -309,7 +343,7 @@
     installCoreHooks();
     document.addEventListener("click",e=>{
       if(q("playMode")?.value!=="arena")return;
-      if(e.target.closest?.("#roll,#close,#change,#next,#tiles .tile,#new") && (!arena.active || !arena.myTurn || arena.submittedTurnKey===arena.currentTurnKey || arena.match?.status!=="playing")){
+      if(e.target.closest?.("#roll,#close,#change,#next,#tiles .tile,#new") && (!arena.active || !arena.myTurn || e.target.closest?.("#next,#new") || (secondsLeft()??0)<=0 || arena.submittedTurnKey===arena.currentTurnKey || arena.match?.status!=="playing")){
         e.preventDefault();e.stopImmediatePropagation();
       }
     },true);
@@ -320,7 +354,8 @@
   function addArenaOption(){
     const pm=q("playMode");
     if(!pm || pm.querySelector('option[value="arena"]')) return;
-    if(pm.options[1]) pm.options[1].textContent=tx("inviteMode");
+    const room=pm.querySelector('option[value="online"]');
+    if(room)room.textContent=tx("inviteMode");
     const o=document.createElement("option");
     o.value="arena";o.textContent=tx("arenaMode");pm.appendChild(o);
 
@@ -332,7 +367,6 @@
         <label><span id="arenaPlayersLabel"></span>
           <select id="arenaPlayerCount"><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></select>
         </label>
-        <label><span id="arenaCountryLabel"></span><select id="arenaCountry"></select></label>
         <button id="arenaFind" class="primary"></button>
         <button id="arenaCancel" hidden></button>
       </div>
@@ -364,10 +398,6 @@
     </div>`;
 
     q("extrasMount")?.appendChild(panel);
-    const country=q("arenaCountry");
-    const saved=localStorage.getItem(countryKey)||"";
-    country.addEventListener("change",()=>localStorage.setItem(countryKey,country.value));
-    fillCountries(saved);
     const stamp=()=>{const sub=document.querySelector(".brandWrap p");if(sub&&sub.textContent!=="Arena Beta v"+V)sub.textContent="Arena Beta v"+V;if(document.title!=="LiMATO Box Challenge v"+V)document.title="LiMATO Box Challenge v"+V;};
     stamp();[200,800,1600].forEach(ms=>setTimeout(stamp,ms));
     q("arenaFind").onclick=startQueue;
@@ -375,15 +405,9 @@
     pm.addEventListener("change",onPlayModeChanged);
   }
 
-  function fillCountries(value=selectedCountry()){
-    const el=q("arenaCountry");if(!el)return;
-    const names=new Intl.DisplayNames([sl()?"sl":"en"],{type:"region"});
-    el.replaceChildren(new Option(word("Ni navedena","Not specified"),""));
-    COUNTRY_CODES.map(c=>[c,names.of(c)||c]).sort((a,b)=>a[1].localeCompare(b[1],sl()?"sl":"en")).forEach(([c,n])=>el.add(new Option(n,c)));
-    el.value=COUNTRY_CODES.includes(value)?value:"";
-  }
   function onPlayModeChanged(){
     const isArena=q("playMode")?.value==="arena";
+    if(!isArena && arena.match?.status==="finished") void exitMatch();
     if(q("arenaPanel")) q("arenaPanel").hidden=!isArena;
     if(isArena){
       if(q("onlinePanel")) q("onlinePanel").hidden=true;
@@ -395,6 +419,7 @@
   }
 
   function gateClick(e){
+    if(!window.LBCIdentity?.validate()){e.preventDefault();e.stopImmediatePropagation();return false;}
     if(!validNick()){
       e.preventDefault();e.stopImmediatePropagation();
       toast(tx("nicknameNeed"),"warn");
@@ -526,12 +551,15 @@
   }
 
   async function startQueue(){
+    if(!window.LBCIdentity?.validate())return;
     if(!validNick()){toast(tx("nicknameNeed"),"warn");q("name").focus();return}
     if(needsRegistration()){openRegisterModal();return}
     if(!arena.db?.configured){setArenaStatus("Najprej dokončaj Supabase nastavitev za v0.6.0.","bad");return}
+    if(arena.active)return;
+    const flow=++arena.flow;
     try{
       await stopArenaTimers(false);
-      arena.active=true;
+      arena.active=true;lockArena(true);
       arena.queueStartedAt=Date.now();
       q("arenaFind").disabled=true;
       q("arenaCancel").hidden=false;
@@ -548,31 +576,39 @@
         completedGames:rawCompleted(),countryCode:selectedCountry()
       };
       const r=await arena.db.joinQueue(settings);
+      if(flow!==arena.flow)return;
       setArenaStatus(tx("searching",r?.out_waiting||1),"warn");
       if(r?.out_match_id) return enterMatch(r.out_match_id);
 
       arena.queueTimer=setInterval(pollQueue,1600);
       arena.heartbeatTimer=setInterval(()=>arena.db.heartbeatQueue().catch(()=>{}),10000);
     }catch(e){
+      if(flow!==arena.flow)return;
+      arena.active=false;lockArena(false);q("arenaCancel").hidden=true;
       console.error(e);setArenaStatus((e?.message||tx("arenaError")),"bad");
       q("arenaFind").disabled=false;q("arenaCountry").disabled=false;
     }
   }
 
   async function pollQueue(){
+    if(arena.polling||!arena.active||arena.matchId)return;
+    const flow=arena.flow;arena.polling=true;
     try{
       const r=await arena.db.pollQueue();
-      if(!r) return;
+      if(!r||arena.flow!==flow||!arena.active||arena.matchId)return;
       if(r.match_id) return enterMatch(r.match_id);
       if(Date.now()-arena.queueStartedAt>=6000){
         const f=await arena.db.tryFillAI();
+        if(arena.flow!==flow||!arena.active||arena.matchId)return;
         if(f?.out_match_id) return enterMatch(f.out_match_id);
       }
       setArenaStatus(tx("searching","…"),"warn");
-    }catch(e){setArenaStatus(e?.message||tx("arenaError"),"bad")}
+    }catch(e){if(arena.flow===flow)setArenaStatus(e?.message||tx("arenaError"),"bad")}
+    finally{arena.polling=false;}
   }
 
   async function cancelArena(){
+    arena.flow++;clearInterval(arena.queueTimer);clearInterval(arena.heartbeatTimer);
     if(arena.matchId){
       try{if(arena.match?.status!=="finished")await arena.db.leaveMatch(arena.matchId)}catch(e){}
       await exitMatch();
@@ -580,7 +616,7 @@
       return;
     }
     try{await arena.db?.cancelQueue()}catch(e){}
-    arena.active=false;
+    arena.active=false;lockArena(false);
     await stopArenaTimers(false);
     q("arenaFind").disabled=false;q("arenaCancel").hidden=true;q("arenaCountry").disabled=false;
     setArenaStatus("");
@@ -589,7 +625,17 @@
   async function enterMatch(id){
     clearInterval(arena.queueTimer);clearInterval(arena.heartbeatTimer);
     arena.queueTimer=arena.heartbeatTimer=null;
-    arena.matchId=id;arena.active=true;
+    arena.matchId=id;arena.active=true;arena.currentTurnKey=null;arena.submittedTurnKey=null;
+    arena.pending=null;arena.frameWrites=Promise.resolve();arena.serverOffset=0;
+    resetDraw();disableCoreForSpectator();
+    q("arenaPlayers").replaceChildren();q("arenaTurnName").textContent="–";
+    q("next").hidden=true;q("new").disabled=true;
+    if(typeof s!=="undefined"){
+      s.active=false;read();s.round=1;s.results=[];s.open=[];s.sel=[];s.penalty=0;
+      s.target=null;s.rolled=false;s.rolling=false;renderTiles();renderResults();update();
+      q("tiles").replaceChildren();q("dice").replaceChildren();q("selected").textContent="0";
+      q("target").textContent="–";q("message").textContent="";q("ai").textContent="";
+    }
     arena.aiFrame=null;arena.aiFrameKey=null;arena.watchRollKey=null;arena.orderMatch=null;
     arena.tempos.clear();q("arenaFinal").hidden=true;q("arenaCountry").disabled=true;
     setArenaStatus(tx("matched"),"ok");
@@ -598,8 +644,16 @@
     q("arenaFind").disabled=true;
     if(arena.channel) await arena.db.unsubscribe(arena.channel);
     arena.channel=arena.db.subscribeMatch(id,()=>refreshMatch().catch(console.warn));
-    await refreshMatch();
-    if(arena.match?.status==="playing")arena.matchTimer=setInterval(()=>refreshMatch().catch(()=>{}),1500);
+    clearInterval(arena.countdownTimer);
+    arena.countdownTimer=setInterval(updateCountdownDisplay,200);
+    clearInterval(arena.matchTimer);
+    arena.matchTimer=setInterval(()=>refreshMatch().catch(console.warn),1500);
+    try{await refreshMatch()}catch(e){setArenaStatus(tx("syncing"),"warn");console.warn(e)}
+  }
+
+  function currentKey(){
+    const m=arena.match;
+    return m && arena.matchId+":"+m.current_round+":"+m.current_seat;
   }
 
   async function refreshMatch(){
@@ -608,53 +662,81 @@
     arena.refreshing=true;
     const id=arena.matchId;
     try{
-    const data=await arena.db.getMatch(id);
-    if(arena.matchId!==id)return;
-    arena.match=data.match;arena.players=data.players.slice().sort((a,b)=>a.seat-b.seat);arena.states=data.states;arena.userId=data.userId;
-    arena.user=data.players.find(p=>p.owner_id===data.userId)||null;
-    if(!arena.user){await exitMatch();return}
-
-    const nextKey=arena.matchId+":"+arena.match.current_round+":"+arena.match.current_seat;
-    if(arena.aiFrameKey!==nextKey){arena.aiFrame=null;arena.aiFrameKey=null;}
-    renderArena();
-    if(arena.match.status==="playing"){
-      ["name","mode","rounds","persona","playMode"].forEach(id=>{const el=q(id);if(el)el.disabled=true});
+      const data=await arena.db.getMatch(id);
+      if(arena.matchId!==id)return;
+      const m=data.match,previous=currentKey(),wasPlaying=arena.match?.status==="playing";
+      if(Number.isFinite(data.offset))arena.serverOffset=data.offset;
+      arena.match=m;arena.players=sortedPlayers(data.players,m);
+      arena.states=data.states;arena.userId=data.userId;
+      arena.user=arena.players.find(p=>p.owner_id===data.userId);
+      if(!arena.user){await exitMatch();return;}
+      if(m.status==="abandoned"){
+        await exitMatch();setArenaStatus(tx("leaving"),"warn");return;
+      }
+      const key=currentKey(),current=arena.players.find(p=>p.seat===m.current_seat);
+      if(key!==previous||m.status!=="playing"){
+        arena.myTurn=false;arena.pending=null;arena.submittedTurnKey=null;
+        clearTimeout(arena.submitTimer);arena.submitTimer=null;
+        arena.aiGeneration++;arena.aiBusy=false;arena.aiTurnKey=null;
+        arena.aiFrame=null;arena.aiFrameKey=null;arena.watchRollKey=null;
+        if(typeof s!=="undefined"){
+          s.results=[...(arena.user.round_scores||[])];s.round=m.current_round;
+          s.max=m.max_number;s.rounds=m.rounds;s.active=false;s.rolled=false;s.rolling=false;
+          renderResults();update();q("next").hidden=true;
+          if(m.status==="finished")setPlaying(false);
+        }
+      }
+      renderArena();
+      clearTimeout(arena.startTimer);arena.startTimer=null;
+      if(m.status==="finished"){
+        arena.currentTurnKey=null;
+        clearInterval(arena.countdownTimer);arena.countdownTimer=null;
+        clearInterval(arena.matchTimer);arena.matchTimer=null;
+        const check=finalIntegrity(arena.players,m);
+        setArenaStatus(check.ok?word("🏆 Arena je končana. Zmaga najnižji seštevek.","🏆 Arena finished. Lowest total wins."):
+          word("Manjkajo rezultati. Zmagovalec še ni potrjen.","Results missing. No confirmed winner yet."),check.ok?"ok":"bad");
+        q("arenaCancel").textContent=word("ZAPRI ARENO","CLOSE ARENA");
+        lockArena(false);q("arenaCountry").disabled=true;q("name").disabled=true;
+        q("arenaTimer").textContent="00:00";q("arenaTurnName").textContent="–";
+        q("arenaWatch").hidden=true;disableCoreForSpectator();
+        renderFinal();if(check.ok&&wasPlaying)syncProfileCount();
+        return;
+      }
+      lockArena(true);
+      if(m.status!=="playing"||!current){
+        disableCoreForSpectator();return;
+      }
+      if(drawing(m)){
+        arena.myTurn=false;disableCoreForSpectator();
+        setArenaStatus(word("Tekmeci so zbrani. Čas začne teči po žrebu.","All players are here. The timer starts after the draw."),"ok");
+        arena.startTimer=setTimeout(()=>{
+          if(arena.matchId===id)refreshMatch().catch(console.warn);
+        },Math.max(20,Date.parse(m.draw_until)-serverNow()+25));
+        return;
+      }
+      if(arena.orderMatch!==id||q("arenaStatus").textContent===tx("syncing")){
+        arena.orderMatch=id;
+        setArenaStatus(m.turn_order?word("Žreb je končan. Vrstni red velja za vse runde.","The draw is complete. This order applies to every round."):tx("matched"),"ok");
+      }
+      const expired=(secondsLeft()??0)<=0;
+      if(current.is_ai){
+        arena.myTurn=false;disableCoreForSpectator();
+        if(!expired && aiLeader()?.owner_id===arena.userId)driveAITurn(current,key).catch(console.warn);
+      }else if(current.owner_id===arena.userId){
+        if(!expired&&(!arena.myTurn||arena.currentTurnKey!==key)){
+          arena.myTurn=true;arena.currentTurnKey=key;arena.submittedTurnKey=null;
+          beginMyTurn();
+        }
+      }else{
+        arena.myTurn=false;disableCoreForSpectator();
+      }
+      runWatchdog();
+    }finally{
+      arena.refreshing=false;
+      if(arena.refreshAgain){arena.refreshAgain=false;queueMicrotask(()=>refreshMatch().catch(console.warn));}
     }
-
-    const current=arena.players.find(p=>p.seat===arena.match.current_seat);
-    const isMine=!!current && !current.is_ai && current.owner_id===arena.userId && arena.match.status==="playing";
-    const turnKey=`${arena.matchId}:${arena.match.current_round}:${arena.match.current_seat}`;
-
-    if(current?.is_ai && arena.match.status==="playing"){
-      arena.myTurn=false;
-      disableCoreForSpectator();
-      if(aiLeader()?.owner_id===arena.userId)driveAITurn(current,turnKey).catch(console.warn);
-    }else if(isMine && (!arena.myTurn || arena.currentTurnKey!==turnKey)){
-      arena.myTurn=true;arena.currentTurnKey=turnKey;arena.submittedTurnKey=null;
-      beginMyTurn();
-    }else if(!isMine){
-      arena.myTurn=false;
-      disableCoreForSpectator();
-    }
-
-    runWatchdog();
-    if(arena.match.status==="finished"){
-      arena.myTurn=false;arena.currentTurnKey=null;arena.aiTurnKey=null;arena.aiBusy=false;
-      clearInterval(arena.countdownTimer);arena.countdownTimer=null;
-      try{ if(typeof s!=="undefined") s.active=false; }catch(e){}
-      setArenaStatus("🏆 Arena je končana. Najnižji skupni rezultat zmaga.","ok");
-      q("arenaCancel").textContent="ZAPRI ARENO";
-      q("roll").disabled=true;q("close").disabled=true;q("next").disabled=true;
-      ["name","mode","rounds","persona","playMode"].forEach(id=>{const el=q(id);if(el)el.disabled=false});
-      clearInterval(arena.matchTimer);arena.matchTimer=null;
-      q("arenaTimer").textContent="00:00";
-      q("arenaWatch").hidden=true;
-      q("arenaTurnName").textContent="–";
-      disableCoreForSpectator();
-      renderFinal();syncProfileCount();
-    }
-    }finally{arena.refreshing=false;if(arena.refreshAgain){arena.refreshAgain=false;queueMicrotask(()=>refreshMatch().catch(console.warn));}}
   }
+
 
   async function driveAITurn(bot,turnKey){
     if(arena.aiBusy||arena.aiTurnKey===turnKey)return;
@@ -667,7 +749,6 @@
     // Occasionally a virtual player gets stuck looking for the right combination.
     // Timeouts are caused by real elapsed time, not by altering the dice or strategy.
     const hesitationAt=Math.random()<0.18?1+Math.floor(Math.random()*3):0;
-    const reserveMs=400;
     let writes=Promise.resolve();
     const paint=(vals=[],target=null,message="…")=>{
       if(!valid())return;
@@ -675,13 +756,13 @@
       renderWatchState(arena.aiFrame,max,turnKey);
       // The elected human client publishes the bot's actual frame using its existing state row.
       const frame=arena.aiFrame;
-      writes=writes.then(()=>valid()?arena.db.saveState(id,{nickname:bot.nickname,roundNumber:round,openNumbers:frame.open_numbers,diceValues:frame.dice_values,target:frame.target,roundScore:frame.round_score,totalScore:scoreOf(bot),message:"@AI:"+bot.seat+":"+serialFor(frame)+":"+frame.message}):null).catch(console.warn);
+      writes=writes.then(()=>valid()?arena.db.saveState(id,{seat:bot.seat,nickname:bot.nickname,roundNumber:round,openNumbers:frame.open_numbers,diceValues:frame.dice_values,target:frame.target,roundScore:frame.round_score,totalScore:scoreOf(bot),message:"@AI:"+bot.seat+":"+serialFor(frame)+":"+frame.message}):null).catch(console.warn);
     };
     const serialFor=f=>f.roll_serial;
     const pause=async ms=>{
-      const remaining=Math.max(0,(secondsLeft()??0)*1000-reserveMs);
+      const remaining=Math.max(0,(secondsLeft()??0)*1000);
       await wait(Math.min(ms,remaining));
-      return ms<remaining && valid() && (secondsLeft()??0)*1000>reserveMs;
+      return ms<remaining && valid() && (secondsLeft()??0)>0;
     };
     let timedOut=false, lastVals=[],lastTarget=null;
     try{
@@ -690,7 +771,7 @@
       const result=!timedOut&&valid()?await window.LiMATOAIEngine.playRound(max,bot.skill||"challenger"):null;
       for(const move of result?.moves||[]){
         if(!valid())break;
-        if((secondsLeft()??0)*1000<=reserveMs){timedOut=true;break;}
+        if((secondsLeft()??0)<=0){timedOut=true;break;}
         serial++;
         penalty+=move.switchPenalty||0;
         lastVals=move.vals;lastTarget=move.target;
@@ -705,30 +786,38 @@
       }
       if(valid()){
         if(timedOut){
-          // Reserve the final 400 ms for saving the actual remaining-tile score.
+          // The server already has the last committed board from before the deadline.
           // No pending combination is closed once its thinking time is exhausted.
           paint(lastVals,lastTarget,word("⏱ Čas je potekel – preostale številke štejejo.","⏱ Time ran out – remaining tiles count."));
         }
         await Promise.race([writes,wait(timedOut?100:350)]);
-        if(valid())await arena.db.completeAITurn(id,bot.seat,round,open.reduce((x,y)=>x+y,0)+penalty);
+        if(valid()){
+          if(timedOut)await arena.db.forceTimeout(id);
+          else await arena.db.completeAITurn(id,bot.seat,round,open.reduce((x,y)=>x+y,0)+penalty);
+        }
       }
-    }catch(e){if(valid())arena.aiTurnKey=null;console.warn("LiMATO Arena AI turn:",e);}
+    }catch(e){
+      // Never replay a rolled round after an uncertain network response.
+      if(valid())setArenaStatus(tx("syncing"),"warn");
+      console.warn("LiMATO Arena AI turn:",e);
+    }
     finally{if(arena.aiGeneration===generation){arena.aiBusy=false;if(arena.matchId===id)await refreshMatch();}}
   }
 
   function renderFinal(){
     const m=arena.match, el=q("arenaFinal"); if(!m||m.status!=="finished"||!el)return;
-    const ranked=rankPlayers(arena.players,m.rounds);
-    const winners=ranked.filter(x=>x.rank===1);
+    const check=finalIntegrity(arena.players,m);
+    const ranked=check.ok?rankPlayers(arena.players,m.rounds):arena.players.slice().sort((a,b)=>Number(a.status==="abandoned")-Number(b.status==="abandoned")||a.seat-b.seat).map(p=>({p,eligible:completedRounds(p,m.rounds)&&p.status!=="abandoned",rank:null}));
+    const winners=check.ok?ranked.filter(x=>x.rank===1):[];
     el.hidden=false;
     const cols=Array.from({length:m.rounds},(_,i)=>'<th scope="col">R'+(i+1)+'</th>').join("");
     const rows=ranked.map(({p,rank,eligible})=>{
       const rs=p.round_scores||[];
-      const cells=Array.from({length:m.rounds},(_,i)=>'<td>'+esc(rs[i]??"–")+'</td>').join("");
-      return '<tr class="'+(rank===1?"v0622-winnerRow":"")+'"><td>'+ (rank??"–")+'</td><th scope="row">'+playerLabel(p)+(eligible?"":'<small> '+word("Ni končal","DNF")+'</small>')+'</th>'+cells+'<td>'+esc(rs.length)+'/'+m.rounds+'</td><td>'+esc(rs.filter(x=>Number(x)===0).length)+'</td><td><strong>'+esc(scoreOf(p))+'</strong></td></tr>';
+      const cells=Array.from({length:m.rounds},(_,i)=>'<td data-col="R'+(i+1)+'">'+esc(rs[i]??"–")+'</td>').join("");
+      return '<tr class="'+(rank===1?"v0622-winnerRow":"")+'"><td>'+ (rank??"–")+'</td><th scope="row">'+playerLabel(p)+(eligible?"":'<small> '+(p.status==="abandoned"?word("Odstopil","Withdrawn"):word("Manjkajo runde","Missing rounds"))+'</small>')+'</th>'+cells+'<td data-col="'+word("Runde","Rounds")+'">'+esc(rs.length)+'/'+m.rounds+'</td><td data-col="'+word("Ničle","Zeros")+'">'+esc(rs.filter(x=>x===0).length)+'</td><td data-col="'+word("Skupaj","Total")+'"><strong>'+esc(scoreOf(p))+'</strong></td></tr>';
     }).join("");
-    el.innerHTML='<div class="v0622-victory"><div class="v0622-trophy">🏆</div><div class="v0622-victoryLabel">'+(winners.length>1?word("DELJENO PRVO MESTO","JOINT WINNERS"):winners.length?word("ZMAGOVALEC","WINNER"):word("TEKMA KONČANA","MATCH FINISHED"))+'</div><h2>'+winners.map(x=>playerLabel(x.p)).join(' · ')+'</h2>'+(winners.length?'<strong class="v0622-victoryScore">'+scoreOf(winners[0].p)+' '+word("točk","points")+'</strong>':'')+'</div><div class="v0622-tableWrap"><table class="v0622-table"><caption>'+word("Končni vrstni red · manj točk je bolje","Final standings · lower is better")+'</caption><thead><tr><th>#</th><th>'+word("Igralec","Player")+'</th>'+cols+'<th>'+word("Runde","Rounds")+'</th><th>'+word("Ničle","Zeros")+'</th><th>'+word("Skupaj","Total")+'</th></tr></thead><tbody>'+rows+'</tbody></table></div>';
-    if(arena.celebratedMatch!==arena.matchId){arena.celebratedMatch=arena.matchId;
+    el.innerHTML='<div class="v0622-victory"><div class="v0622-trophy">'+(check.ok?"🏆":"⚠")+'</div><div class="v0622-victoryLabel">'+(!check.ok?word("NEPOPOLNA TEKMA – ZMAGOVALEC NI POTRJEN","INCOMPLETE MATCH – NO CONFIRMED WINNER"):winners.length>1?word("DELJENO PRVO MESTO","JOINT WINNERS"):winners.length?word("ZMAGOVALEC","WINNER"):word("TEKMA KONČANA","MATCH FINISHED"))+'</div><h2>'+winners.map(x=>playerLabel(x.p)).join(' · ')+'</h2>'+(winners.length?'<strong class="v0622-victoryScore">'+scoreOf(winners[0].p)+' '+word("točk","points")+'</strong>':'')+'</div><div class="v0622-tableWrap"><table class="v0622-table"><caption>'+(check.ok?word("Končni vrstni red · manj točk je bolje","Final standings · lower is better"):word("Začasni rezultati · manjkajo neodigrane runde","Provisional scores · unplayed rounds missing"))+'</caption><thead><tr><th>#</th><th>'+word("Igralec","Player")+'</th>'+cols+'<th>'+word("Runde","Rounds")+'</th><th>'+word("Ničle","Zeros")+'</th><th>'+word("Skupaj","Total")+'</th></tr></thead><tbody>'+rows+'</tbody></table></div>';
+    if(arena.celebratedMatch!==arena.matchId){if(check.ok)arena.celebratedMatch=arena.matchId;
       if(winners.length&&!matchMedia("(prefers-reduced-motion: reduce)").matches){
         for(let i=0;i<42;i++){const c=document.createElement("i");c.className="v0622-goldConfetti";c.style.left=Math.random()*100+"vw";c.style.background=["#fff0a0","#e8b447","#c78c21","#fff8d3"][i%4];c.style.animationDelay=Math.random()*0.9+"s";document.body.appendChild(c);setTimeout(()=>c.remove(),4200);}
       }
@@ -736,26 +825,120 @@
     }
   }
 
+  // v0.6.24 — Supabase owns every roll and the order. The animation never rolls anew.
+  let drawUI={id:null,key:"",phase:-1,timer:null};
+  function resetDraw(){
+    clearTimeout(drawUI.timer);
+    drawUI={id:null,key:"",phase:-1,timer:null};
+    q("arenaMatch")?.classList.remove("v0624-drawing","v0624-results");
+    q("arenaOrder")?.replaceChildren();
+  }
+
+  function renderDraw(m){
+    const box=q("arenaOrder");
+    if(!box)return;
+    const id=arena.matchId;
+    if(drawUI.id!==id){resetDraw();drawUI.id=id;}
+    clearTimeout(drawUI.timer);
+    const draws=Array.isArray(m.seat_draw)?m.seat_draw:[];
+    const entries=arena.players.map(p=>({p,rolls:draws.find(d=>d.seat===p.seat)?.rolls}));
+    const valid=entries.length>0&&entries.every(({rolls})=>Array.isArray(rolls)&&rolls.length&&
+      rolls.every(pair=>Array.isArray(pair)&&pair.length===2&&pair.every(n=>Number.isInteger(n)&&n>=1&&n<=6)));
+    const finished=m.status==="finished";
+    const left=Date.parse(m.draw_until)-serverNow();
+    const drawing=valid&&m.status==="playing"&&left>0;
+    const panel=q("arenaMatch");
+    panel.classList.toggle("v0624-drawing",drawing);
+    panel.classList.toggle("v0624-results",finished);
+    if(!valid){
+      // Matches already in progress before the upgrade have no stored dice.
+      box.textContent=word("Vrstni red igranja","Playing order");
+      drawUI.key="";
+      return;
+    }
+
+    // The last four seconds are for reading the result, regardless of ties.
+    // Re-enter at the correct stage if this tab was temporarily in the background.
+    const extra=Math.max(...entries.map(e=>e.rolls.length))-1;
+    const step=Math.min(2000,6000/Math.max(1,extra));
+    const remaining=Math.max(0,Math.ceil((left-4000)/step));
+    const phase=drawing?Math.max(drawUI.phase,0,extra+1-remaining):extra+2;
+    const ordered=phase>extra;
+    const nextIn=left-(ordered?0:4000+(extra-phase)*step);
+    if(drawing){
+      drawUI.timer=setTimeout(()=>{
+        if(drawUI.id===id&&arena.matchId===id&&arena.match)renderDraw(arena.match);
+      },Math.max(10,nextIn+5));
+    }
+    const key=JSON.stringify([phase,lang(),finished,entries.map(({p})=>[p.seat,p.nickname,countryOf(p),p.status==="abandoned"])]);
+    if(key===drawUI.key)return;
+    const firstView=drawUI.phase<0;
+    const reduced=matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const animate=!ordered&&!reduced&&phase>drawUI.phase&&nextIn>900&&typeof cube==="function";
+    drawUI.key=key;
+    drawUI.phase=phase;
+
+    // Reveal the order only after all tied groups have had their extra throws.
+    if(!ordered)entries.sort((a,b)=>a.p.seat-b.p.seat);
+    const heading=ordered?word("Izžrebani vrstni red","Drawn order"):
+      phase?word("Ponovni met","Tie-break roll"):word("Žreb vrstnega reda","Roll for turn order");
+    const starter=entries.find(x=>x.p.status!=="abandoned")?.p||entries[0].p;
+    const note=ordered?word("Začne ","First up ")+playerLabel(starter):
+      phase?word("Znova mečejo le izenačeni igralci.","Only tied players roll again."):
+      word("Začne igralec z najvišjo vsoto.","Highest total goes first.");
+    const cards=entries.map(({p,rolls},i)=>{
+      const index=ordered?0:Math.min(phase,rolls.length-1);
+      const moving=!ordered&&phase===index;
+      const pair=rolls[index];
+      const other=ordered?rolls.slice(1):rolls.slice(0,index);
+      const previous=other.map(([a,b])=>a+" + "+b+" = "+(a+b)).join(" · ");
+      const label=ordered?word("Ponovni met","Tie-break"):word("Prej","Previously");
+      return '<li class="'+(ordered&&i===0?"is-first":phase&&moving?"is-tied":"")+'">'+
+        '<div class="v0624-drawName">'+(ordered?'<b class="v0624-rank">'+(i+1)+'</b>':"")+playerLabel(p)+(p.status==="abandoned"?word(" (odstop)"," (out)"):"")+'</div>'+
+        '<div class="v0624-pair'+(animate&&moving?" is-rolling":"")+'" dir="ltr">'+
+          '<span class="v0624-dice" role="img" aria-label="'+pair.join(" + ")+'"></span>'+
+          '<strong>'+(pair[0]+pair[1])+'</strong></div>'+
+        (previous?'<small>'+label+' <bdi dir="ltr">'+previous+'</bdi></small>':"")+'</li>';
+    }).join("");
+    const list='<ol class="v0624-drawList" style="--seats:'+entries.length+'">'+cards+'</ol>';
+    if(drawing){
+      box.innerHTML='<div class="v0624-drawTitle"><h3>'+heading+'</h3><span>'+note+'</span></div>'+list;
+    }else{
+      const history=word("Meti za žreb","Draw rolls");
+      box.innerHTML='<details><summary><strong>'+heading+'</strong><span>'+history+'</span></summary>'+list+'</details>';
+    }
+
+    box.querySelectorAll(".v0624-dice").forEach((tray,i)=>{
+      const rolls=entries[i].rolls;
+      const pair=rolls[ordered?0:Math.min(phase,rolls.length-1)];
+      if(typeof flatDie!=="function"){tray.textContent=pair.join(" + ");return;}
+      const spinning=animate&&rolls.length>phase;
+      for(const n of pair)tray.appendChild(spinning?cube(n):flatDie(n));
+    });
+    if(firstView&&drawing)box.scrollIntoView({block:"nearest",behavior:reduced?"instant":"smooth"});
+  }
+
+
   function renderArena(){
     const m=arena.match;if(!m)return;
     const current=arena.players.find(p=>p.seat===m.current_seat);
     q("arenaTurnName").innerHTML=m.status==="playing"&&current?playerLabel(current):"–";
-    q("arenaOrder").textContent=(m.seat_draw_seed?word("Izžrebani vrstni red: ","Drawn order: "):word("Vrstni red igranja: ","Playing order: "))+arena.players.map(p=>p.seat+". "+p.nickname).join(" → ");
+    renderDraw(m);
     q("arenaRoundValue").textContent=`${m.current_round}/${m.rounds}`;
 
-    q("arenaPlayers").innerHTML=arena.players.map(p=>{
+    q("arenaPlayers").innerHTML=arena.players.map((p,i)=>{
       const rs=Array.isArray(p.round_scores)?p.round_scores:[];
-      const score=p.total_score??(rs.reduce((a,b)=>a+(+b||0),0));
+      const score=scoreOf(p);
       const classes=["v060-player",p.owner_id===arena.userId?"me":"",p.seat===m.current_seat&&m.status==="playing"?"current":""].filter(Boolean).join(" ");
-      const state=p.status==="finished"?"končal":p.status==="abandoned"?"odstopil":`${rs.length}/${m.rounds}`;
-      return `<div class="${classes}"><div class="v0622-playerLabel">${playerLabel(p)} ${p.owner_id===arena.userId?"· "+tx("you"):""}</div><small>#${p.seat} · ${state} · ${score}</small></div>`;
+      const state=p.status==="finished"?word("končal","finished"):p.status==="abandoned"?word("odstopil","withdrew"):`${rs.length}/${m.rounds}`;
+      return `<div class="${classes}"><div class="v0622-playerLabel">${playerLabel(p)} ${p.owner_id===arena.userId?"· "+tx("you"):""}</div><small>#${i+1} · ${state} · ${score}</small></div>`;
     }).join("");
 
     const key=arena.matchId+":"+m.current_round+":"+m.current_seat;
     const st=arena.states.find(x=>x.owner_id===current?.owner_id&&Number(x.round_number)===Number(m.current_round)&&!String(x.message||"").startsWith("@AI:"));
     const aiState=arena.states.find(x=>x.owner_id===aiLeader()?.owner_id&&Number(x.round_number)===Number(m.current_round)&&String(x.message||"").startsWith("@AI:"+current?.seat+":"));
     const watch=q("arenaWatch");
-    if(m.status==="playing" && current && current.owner_id!==arena.userId){
+    if(m.status==="playing" && !drawing(m) && current && current.owner_id!==arena.userId){
       watch.hidden=false;
       q("arenaWatchingName").innerHTML=playerLabel(current);
       const frame=current.is_ai?(arena.aiFrameKey===key?arena.aiFrame:(aiState?{...aiState,roll_serial:Number(aiState.message.split(":")[2]),message:aiState.message.split(":").slice(3).join(":")}:null)):st;
@@ -839,17 +1022,17 @@
   function secondsLeft(){
     const m=arena.match;if(!m?.turn_started_at)return null;
     const end=new Date(m.turn_started_at).getTime()+(Number(m.turn_seconds)||TIME_BY_BOX[m.max_number]||30)*1000;
-    return (end-Date.now())/1000;
+    return Math.min(Number(m.turn_seconds)||60,(end-serverNow())/1000);
   }
 
   function updateCountdownDisplay(){
-    const left=arena.match?.status==="finished"?0:secondsLeft();
+    const left=arena.match?.status==="finished"?0:drawing(arena.match)?null:secondsLeft();
     if(!q("arenaTimer"))return;
-    if(left===null){q("arenaTimer").textContent="00:00";return;}
+    if(left===null){q("arenaTimer").textContent="--:--";return;}
     const sec=Math.max(0,Math.ceil(left));
-    q("arenaTimer").textContent=`00:${String(sec).padStart(2,"0")}`;
+    q("arenaTimer").textContent=`${String(Math.floor(sec/60)).padStart(2,"0")}:${String(sec%60).padStart(2,"0")}`;
     q("arenaTimerWrap").classList.toggle("urgent",sec<=7);
-    if(arena.myTurn && left<=0.05) timeoutMyTurn();
+    if(arena.myTurn && left<=0 && arena.currentTurnKey===currentKey()) timeoutMyTurn();
   }
 
   function timeoutMyTurn(){
@@ -864,7 +1047,7 @@
   }
 
   async function runWatchdog(){
-    if(arena.watchdogBusy||arena.aiBusy||arena.myTurn||!arena.match||arena.match.status!=="playing")return;
+    if(arena.watchdogBusy||!arena.match||arena.match.status!=="playing")return;
     const left=secondsLeft();
     if(left!==null && left<-0.25){
       arena.watchdogBusy=true;
@@ -874,17 +1057,24 @@
   }
 
   async function submitTurnFromCore(){
-    if(!arena.active||!arena.myTurn||!arena.matchId||arena.submittedTurnKey===arena.currentTurnKey)return;
-    arena.submittedTurnKey=arena.currentTurnKey;
+    const turn=arena.pending;
+    if(!turn||!arena.myTurn||turn.key!==currentKey()||arena.submittedTurnKey===turn.key)return;
+    arena.submittedTurnKey=turn.key;
     disableCoreForSpectator();
     try{
-      const roundScore=Array.isArray(s?.results)?Number(s.results[s.results.length-1]):Number(q("score")?.textContent||0);
-      await arena.db.completeTurn(arena.matchId,arena.match.current_round,roundScore);
-      q("next").disabled=true;
+      await arena.db.completeTurn(turn.id,turn.round,turn.score);
+      if(turn.id!==arena.matchId)return;
       await refreshMatch();
     }catch(e){
+      if(arena.pending!==turn)return;
       console.warn("LiMATO complete turn:",e);
-      arena.submittedTurnKey=null;
+      setArenaStatus(tx("syncing"),"warn");
+      // Retry the identical score only while this very same turn is current.
+      arena.submitTimer=setTimeout(()=>{
+        if(arena.pending!==turn||currentKey()!==turn.key)return;
+        arena.submittedTurnKey=null;
+        submitTurnFromCore();
+      },1000);
     }
   }
 
@@ -896,16 +1086,19 @@
     const target=targetText && targetText!=="–" ? +targetText : null;
     const roundScore=+q("score")?.textContent||0;
     const totalScore=+q("total")?.textContent||0;
-    arena.db.saveState(arena.matchId,{
+    const id=arena.matchId,key=arena.currentTurnKey;
+    const frame={seat:arena.user.seat,
       nickname:nick(),roundNumber:arena.match?.current_round||1,
       openNumbers:open,diceValues:q("dice")?.children.length?arena.lastDice:[],target,
       roundScore,totalScore,message:q("message")?.textContent||""
-    }).catch(()=>{});
+    };
+    arena.frameWrites=arena.frameWrites.then(()=>id===arena.matchId&&key===currentKey()?
+      arena.db.saveState(id,frame):null).catch(console.warn);
   }
 
   function scheduleSnapshot(){
     if(arena.snapshotTimer)return;
-    arena.snapshotTimer=setTimeout(()=>{arena.snapshotTimer=null;snapshot()},300);
+    arena.snapshotTimer=setTimeout(()=>{arena.snapshotTimer=null;snapshot()},100);
   }
 
   function installCoreHooks(){
@@ -955,11 +1148,16 @@
         const oldFinish=finish;
         finish=function(reason){
           const before=Array.isArray(s?.results)?s.results.length:0;
+          if(arena.active && (!arena.myTurn || !arena.match || arena.currentTurnKey!==currentKey() ||
+             before!==arena.match.current_round-1 || s.round!==arena.match.current_round ||
+             arena.submittedTurnKey===arena.currentTurnKey))return;
           const r=oldFinish(reason);
           const after=Array.isArray(s?.results)?s.results.length:0;
           if(arena.active && arena.myTurn && after>before){
-            scheduleSnapshot();
-            setTimeout(submitTurnFromCore,70);
+            q("next").hidden=true;q("new").disabled=true;lockArena(true);
+            arena.pending={id:arena.matchId,key:arena.currentTurnKey,round:arena.match.current_round,
+              score:Number(s.results[before])};
+            submitTurnFromCore();
           }
           setTimeout(()=>{refreshGate();syncProfileCount()},150);
           return r;
@@ -990,15 +1188,21 @@
   }
 
   async function exitMatch(){
+    clearTimeout(arena.startTimer);clearTimeout(arena.submitTimer);clearTimeout(arena.snapshotTimer);
+    arena.startTimer=null;arena.submitTimer=null;arena.snapshotTimer=null;arena.pending=null;
+    resetDraw();lockArena(false);arena.serverOffset=0;
+    if(typeof s!=="undefined"){s.active=false;s.rolling=false;s.rolled=false;setPlaying(false);lockSetup(false);}
+    q("new").disabled=false;q("next").hidden=true;q("celebrate").hidden=true;
     clearInterval(arena.matchTimer);clearInterval(arena.countdownTimer);
     arena.matchTimer=arena.countdownTimer=null;
     arena.aiGeneration++;arena.aiFrame=null;arena.aiFrameKey=null;
-    if(arena.channel) await arena.db?.unsubscribe(arena.channel);
+    const channel=arena.channel;
     arena.channel=null;arena.matchId=null;arena.match=null;arena.players=[];arena.states=[];
     arena.myTurn=false;arena.active=false;arena.currentTurnKey=null;arena.submittedTurnKey=null;arena.aiTurnKey=null;arena.aiBusy=false;
     q("arenaMatch").hidden=true;q("arenaWatch").hidden=true;q("arenaFinal").hidden=true;q("arenaCountry").disabled=false;q("arenaFind").disabled=false;q("arenaCancel").hidden=true;
     ["name","mode","rounds","persona","playMode"].forEach(id=>{const el=q(id);if(el)el.disabled=false});
     q("arenaCancel").textContent=tx("cancel");
+    if(channel)await arena.db?.unsubscribe(channel);
   }
 
   async function stopArenaTimers(unsubscribe=true){
@@ -1010,14 +1214,14 @@
   function refreshConsentText(){
     const c=q("consentText");if(!c)return;
     c.textContent=lang()==="sl"
-      ?"Dovoli anonimno statistiko za izboljšanje igre. Vzdevek se lahko shrani za Online/Arena igranje; e-pošto shranimo samo, če ustvariš LiMATO Player račun."
-      :"Allow anonymous game analytics. A nickname may be stored for Online/Arena play; email is stored only if you create a LiMATO Player account.";
+      ?"Dovoliš anonimno statistiko za izboljšanje igre? V Areni se igralno ime in izbrana država shranita in prikažeta soigralcem. E-pošto shranimo le ob odprtju računa LiMATO Player."
+      :"Allow anonymous game analytics? The Arena stores your nickname and chosen country and displays them to other players. Email is only stored if you create a LiMATO Player account.";
   }
 
   function translateV060(){
     if(q("arenaTitle")){
       q("arenaTitle").textContent=tx("arena");q("arenaSub").textContent=tx("arenaSub");
-      q("arenaCountryLabel").textContent=word("Država (neobvezno)","Country (optional)");fillCountries();q("arenaPlayersLabel").textContent=tx("players");q("arenaFind").textContent=tx("find");q("arenaCancel").textContent=arena.match?.status==="finished"?word("ZAPRI ARENO","CLOSE ARENA"):tx("cancel");
+      q("arenaPlayersLabel").textContent=tx("players");q("arenaFind").textContent=tx("find");q("arenaCancel").textContent=arena.match?.status==="finished"?word("ZAPRI ARENO","CLOSE ARENA"):tx("cancel");
       q("arenaTurnLabel").textContent=tx("turn");q("arenaRoundLabel").textContent=tx("round");q("arenaTimeLabel").textContent=tx("time");
       q("arenaWatchingLabel").textContent=tx("watching");
       const pm=q("playMode"); if(pm){const old=pm.querySelector('option[value="online"]'),a=pm.querySelector('option[value="arena"]');if(old)old.textContent=tx("inviteMode");if(a)a.textContent=tx("arenaMode")}
@@ -1041,6 +1245,7 @@
     ensureBaseline();
     extendComments();
     mount();
+    refreshConsentText();
     arena.db=await waitForDb();
     if(!arena.db){
       setArenaStatus("Supabase Arena modul se ni naložil.","bad");
@@ -1054,11 +1259,11 @@
     }catch(e){console.warn("LiMATO Arena auth:",e)}
     translateV060();
 
-    q("lang")?.addEventListener("change",()=>{setTimeout(()=>{translateV060();loadCommunity()},0)});
+    q("lang")?.addEventListener("change",()=>{setTimeout(()=>{translateV060();loadCommunity();if(arena.match){renderArena();renderFinal();}},0)});
 
     window.addEventListener("beforeunload",()=>{
       if(arena.matchId && arena.myTurn && arena.match?.status==="playing") arena.db?.saveState(arena.matchId,{
-        nickname:nick(),roundNumber:arena.match?.current_round||1,
+        seat:arena.user?.seat,nickname:nick(),roundNumber:arena.match?.current_round||1,
         openNumbers:[...document.querySelectorAll("#tiles .tile.open")].map(x=>+x.textContent),
         diceValues:arena.lastDice,target:null,roundScore:+q("score")?.textContent||0,totalScore:+q("total")?.textContent||0,message:""
       }).catch(()=>{});

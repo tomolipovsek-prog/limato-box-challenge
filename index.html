@@ -13,12 +13,12 @@
   <meta property="og:description" content="Številke. Logika. Strategija. Kanček sreče. LiMATO Arena je odprta.">
   <meta property="og:image" content="https://tomolipovsek-prog.github.io/limato-box-challenge/app-icon.png">
   <meta property="og:url" content="https://tomolipovsek-prog.github.io/limato-box-challenge/">
-  <title>LiMATO Box Challenge v0.6.23</title>
+  <title>LiMATO Box Challenge v0.6.25</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon-192.png">
   <link rel="apple-touch-icon" href="icon-192.png">
   <link rel="stylesheet" href="style.css?v=063">
-  <link rel="stylesheet" href="arena-v060.css?v=0623">
+  <link rel="stylesheet" href="arena-v060.css?v=0625">
 
 <style id="v062-mobile-help-fix">
 /* LiMATO Box Challenge v0.6.2 — mobile ? visibility fix */
@@ -56,35 +56,42 @@
 @media(max-width:650px){.aiChallengeGrid,.aiScoreRows{grid-template-columns:1fr}.aiChallengeBox{margin:10px 0}}
 </style>
 
+<link rel="stylesheet" href="vega.css?v=0625">
 </head>
 <body>
 <main class="app">
-  <section id="game">
-    <header>
+  <section id="game" class="vg-intro">
+    <header class="vg-header">
       <div class="brandWrap">
-        <img src="limato-logo.png" alt="LiMATO" class="brandLogo">
-        <div>
-          <h1>LIMATO BOX CHALLENGE</h1>
-          <p>Arena Beta v0.6.23</p>
-        </div>
+        <div class="vg-eyebrow" id="salon">Salon Jurija Vege</div>
+        <h1><span>LiMATO</span> Box Challenge</h1>
+        <p>Arena Beta v0.6.25</p>
       </div>
     </header>
     <section class="setup">
-      <label><span data-t="language">Jezik</span>
+      <label class="vg-language"><span data-t="language">Jezik</span>
         <select id="lang">
           <option value="sl">Slovenščina</option><option value="en">English</option><option value="de">Deutsch</option><option value="fr">Français</option><option value="it">Italiano</option><option value="es">Español</option><option value="pt">Português</option><option value="zh">中文</option><option value="hi">हिन्दी</option><option value="ja">日本語</option><option value="ru">Русский</option><option value="hr">Hrvatski</option><option value="sr">Srpski</option><option value="sq">Shqip</option><option value="el">Ελληνικά</option><option value="he">עברית</option><option value="ar">العربية</option><option value="sw">Kiswahili</option><option value="ko">한국어</option><option value="tr">Türkçe</option><option value="id">Bahasa Indonesia</option><option value="th">ไทย</option><option value="vi">Tiếng Việt</option><option value="pl">Polski</option>
         </select>
       </label>
-      <label><span data-t="name">Igralno ime</span><input id="name" value="" maxlength="24" autocomplete="nickname"></label>
-      <label><span data-t="box">Box</span><select id="mode"><option value="9">Classic 1–9 ★★</option><option value="12">Extended 1–12 ★★★</option><option value="15">Pro 1–15 ★★★★</option><option value="18">Master 1–18 ★★★★★</option></select></label>
-      <label><span data-t="rounds">Runde</span><select id="rounds"><option>3</option><option>5</option><option>7</option></select></label>
-      <label><span data-t="persona">AI osebnost</span><select id="persona"><option value="friend" data-t="friend">🙂 Prijazen</option><option value="professor" data-t="professor">🤓 Profesor</option><option value="provoker" data-t="provoker">😈 Provokator</option><option value="comic" data-t="comic">😂 Komik</option><option value="silent" data-t="silent">🤫 Tiho</option></select></label>
-      <button id="start" class="primary" data-t="start">ZAČNI TEKMO</button>
+      <label class="vg-name"><span data-t="name">Igralno ime</span><input id="name" required minlength="2" aria-describedby="identityError" value="" maxlength="24" autocomplete="nickname"></label>
+      <label id="identityCountry" for="arenaCountry">
+        <span id="arenaCountryLabel">Narodnost</span>
+        <span class="vg-choice">
+          <select id="arenaCountry" aria-labelledby="arenaCountryLabel" aria-describedby="identityError" required><option value="" disabled selected>Izberi državo</option></select>
+          <span class="vg-chosen" aria-hidden="true" hidden><span id="vgFlag" class="v0622-flag"></span><span id="vgCountryName"></span></span>
+        </span>
+      </label>
+      <label class="vg-box"><span data-t="box">Box</span><select id="mode"><option value="9">Classic 1–9 ★★</option><option value="12">Extended 1–12 ★★★</option><option value="15">Pro 1–15 ★★★★</option><option value="18">Master 1–18 ★★★★★</option></select></label>
+      <label class="vg-rounds"><span data-t="rounds">Runde</span><select id="rounds"><option>3</option><option>5</option><option>7</option></select></label>
+      <label class="vg-persona"><span data-t="persona">AI osebnost</span><select id="persona"><option value="friend" data-t="friend">🙂 Prijazen</option><option value="professor" data-t="professor">🤓 Profesor</option><option value="provoker" data-t="provoker">😈 Provokator</option><option value="comic" data-t="comic">😂 Komik</option><option value="silent" data-t="silent">🤫 Tiho</option></select></label>
+      <button id="start" disabled class="primary" data-t="start">ZAČNI TEKMO</button>
     </section>
+    <p id="identityError" role="alert" hidden></p>
     <div id="extrasMount"></div>
 
     <section class="strip">
-      <span><b data-t="player">Igralec</b>: <i id="player">–</i></span>
+      <span><b data-t="player">Igralec</b>: <i id="player">–</i><span id="vgPlayer" hidden></span></span>
       <span><b data-t="round">Runda</b>: <i id="round">–</i></span>
       <span><b data-t="dice">Kocke</b>: <i id="diceCount">–</i></span>
       <span><b data-t="penalty">Pribitek</b>: <i id="penalty">0</i></span>
@@ -107,8 +114,9 @@
       <section class="board">
         <div class="watermark" aria-hidden="true"></div>
         <div class="felt">
+          <div id="sampleTiles" class="tiles" aria-hidden="true"></div>
           <div id="tiles" class="tiles"></div>
-          <div class="arena"><div id="dice" class="dice"></div></div>
+          <div class="arena"><div id="vgDice" class="dice" aria-hidden="true"></div><div id="dice" class="dice"></div></div>
           <div id="ai" class="ai">🤖</div>
           <div id="message" class="message"></div>
           <div class="cards">
@@ -146,13 +154,14 @@
     </div>
   </div>
 </main>
-<script src="script.js?v=0617"></script>
+<script src="script.js?v=0625"></script>
+<script src="vega.js?v=0625"></script>
 <script src="supabase-config.js?v=063"></script>
 <script type="module" src="backend.js?v=0617"></script>
-<script type="module" src="arena-db-v060.js?v=0622"></script>
-<script src="arena-v060.js?v=0623"></script>
-<script src="arena-v061-patch.js?v=0617"></script>
+<script type="module" src="arena-db-v060.js?v=0625"></script>
+<script src="arena-v060.js?v=0625"></script>
+<script src="arena-v061-patch.js?v=0625"></script>
 <script src="arena-v062-patch.js?v=0617"></script>
-<script src="arena-v063-ai-challenge.js?v=0620"></script>
+<script src="arena-v063-ai-challenge.js?v=0625"></script>
 </body>
 </html>

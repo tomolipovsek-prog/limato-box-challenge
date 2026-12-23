@@ -344,3 +344,162 @@
   .v0623-rollTray{min-height:108px}
   #arenaWatchingName{overflow-wrap:anywhere}
 }
+
+
+/* v0.6.24 — turn-order draw and its compact, expandable history. */
+#arenaMatch.v0624-drawing .v060-turnbar,
+#arenaMatch.v0624-drawing #arenaPlayers,
+#arenaMatch.v0624-drawing #arenaWatch,
+#arenaMatch.v0624-results #arenaPlayers{display:none!important}
+#arenaOrder{
+  --die-size:clamp(34px,3.8vw,52px);
+  border:1px solid #795394;border-radius:14px;
+  padding:10px 12px;color:#fff4da;font-size:1.04rem;
+  background:linear-gradient(115deg,#342147,#21142f);
+}
+.v0624-drawing #arenaOrder{
+  border-color:#d6aa54;margin-top:0;padding:16px;
+  background:radial-gradient(ellipse at 20% 0%,#4b2862,transparent 65%),#21122f;
+  box-shadow:inset 0 0 24px #0003,0 6px 20px #0004;
+}
+.v0624-drawTitle,#arenaOrder summary{
+  display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;
+}
+.v0624-drawTitle h3,#arenaOrder summary strong{
+  color:#ffdd83;font-size:clamp(1.25rem,2vw,1.58rem);line-height:1.2;margin:0;
+}
+.v0624-drawTitle>span,.v0624-drawName{
+  display:flex;align-items:center;justify-content:center;gap:7px;min-width:0;
+}
+.v0624-drawTitle>span{overflow-wrap:normal}
+.v0624-drawTitle .v0622-playerName{font-weight:850}
+#arenaOrder summary{cursor:pointer;list-style:none;min-height:30px}
+#arenaOrder summary::-webkit-details-marker{display:none}
+#arenaOrder summary strong{font-size:1.14rem}
+#arenaOrder summary span{color:#eadbf9;font-size:.93rem;font-weight:650}
+#arenaOrder summary span::after{
+  content:"";display:inline-block;width:7px;height:7px;margin:0 6px 3px 11px;
+  border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg);
+}
+#arenaOrder details[open] summary span::after{transform:rotate(225deg);margin-bottom:-1px}
+#arenaOrder summary:focus-visible{outline:2px solid #ffe4a0;outline-offset:3px}
+#arenaOrder .v0624-drawList{
+  display:grid;grid-template-columns:repeat(var(--seats),minmax(0,1fr));
+  gap:9px;list-style:none;padding:0;margin:14px 0 0;
+}
+.v0624-drawList li{
+  background:#160d24aa;border:1px solid #6f488c;border-radius:12px;
+  display:flex;flex-direction:column;justify-content:center;align-items:center;gap:10px;
+  padding:14px 7px;min-width:0;color:#fffbf3;
+}
+.v0624-drawList li.is-first{
+  background:linear-gradient(135deg,#79592c99,#40282d);
+  border-color:#ffd46f;box-shadow:inset 0 0 0 1px #ffcf65;
+}
+.v0624-drawList li.is-tied{border-color:#d6a1ff;background:#4b2862}
+.v0624-drawName{
+  font-size:clamp(1.05rem,1.6vw,1.3rem);
+  font-weight:800;line-height:1.15;max-width:100%;
+}
+.v0624-rank{
+  display:grid;place-items:center;flex:none;width:1.5em;height:1.5em;
+  border-radius:50%;background:#492f60;color:#f4dafd;font-size:.9em;
+}
+.is-first .v0624-rank{background:#ffda74;color:#291805}
+.v0624-pair,.v0624-dice{display:flex;align-items:center;justify-content:center;gap:6px;perspective:500px}
+.v0624-pair{padding:4px 0;gap:11px}
+.v0624-pair strong{
+  color:#ffdf86;font-size:calc(var(--die-size)*.8);line-height:1;
+  font-variant-numeric:tabular-nums;letter-spacing:-.03em;
+}
+.v0624-drawList small{font-size:.87rem;font-weight:650;text-align:center;line-height:1.32;color:#eadbf9}
+.v0624-drawList bdi{color:#ffdc84;display:inline-block}
+#arenaOrder :is(.cubeWrap,.cube,.face,.flatDie){
+  width:var(--die-size)!important;height:var(--die-size)!important;
+  min-width:var(--die-size)!important;max-width:var(--die-size)!important;
+  flex:0 0 var(--die-size)!important;
+}
+#arenaOrder .v0624-dice>.flatDie{position:relative}
+#arenaOrder :is(.face,.flatDie){border-radius:calc(var(--die-size)*.2);border-width:1px}
+#arenaOrder .pip{width:calc(var(--die-size)*.19);height:calc(var(--die-size)*.19)}
+#arenaOrder .front{transform:translateZ(calc(var(--die-size)/2))!important}
+#arenaOrder .back{transform:rotateY(180deg) translateZ(calc(var(--die-size)/2))!important}
+#arenaOrder .right{transform:rotateY(90deg) translateZ(calc(var(--die-size)/2))!important}
+#arenaOrder .left{transform:rotateY(-90deg) translateZ(calc(var(--die-size)/2))!important}
+#arenaOrder .top{transform:rotateX(90deg) translateZ(calc(var(--die-size)/2))!important}
+#arenaOrder .bottom{transform:rotateX(-90deg) translateZ(calc(var(--die-size)/2))!important}
+#arenaOrder .cubeWrap.rolling{animation:v0624Drop .82s ease-out both}
+#arenaOrder .cubeWrap.rolling:nth-child(2){--dx:25px}
+.v0624-pair.is-rolling strong{animation:v0624ShowSum .2s .8s both}
+@keyframes v0624Drop{
+  0%{opacity:0;transform:translate(var(--dx,-25px),-32px) rotate(-160deg) scale(.7)}
+  40%{opacity:1;transform:translateY(4px) rotate(60deg)}
+  70%{transform:translateY(-9px) rotate(-18deg)}
+  100%{transform:none}
+}
+@keyframes v0624ShowSum{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+#arenaPlayers .v060-player{min-width:0}
+#arenaPlayers .v0622-playerLabel{gap:6px;font-size:1.1rem;line-height:1.15;margin-bottom:4px}
+#arenaPlayers .v060-player small{font-size:.91rem}
+#arenaPlayers .v060-player.current{background:#422b3f}
+@media(min-width:651px){
+  @supports (grid-template-rows:subgrid){
+    .v0624-drawList li{
+      display:grid;grid-row:span 2;grid-template-rows:subgrid;
+      grid-template-columns:minmax(0,1fr);justify-items:center;
+    }
+    .v0624-drawList:has(small) li{grid-row:span 3}
+  }
+  #arenaOrder .v0624-drawList:has(>li:nth-child(6)){--die-size:clamp(34px,3.8vw,44px)}
+}
+@media(min-width:651px) and (max-width:1160px){
+  #arenaOrder .v0624-drawList{grid-template-columns:repeat(auto-fit,minmax(184px,1fr))}
+  #arenaOrder .v0624-drawList:has(>li:nth-child(6)){grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media(max-width:650px){
+  #arenaOrder,.v0624-drawing #arenaOrder{padding:10px;--die-size:clamp(28px,8.5vw,41px)}
+  .v0624-drawTitle{gap:5px}
+  .v0624-drawTitle>span{font-size:.95rem}
+  #arenaOrder .v0624-drawList{grid-template-columns:minmax(0,1fr);margin-top:10px;gap:7px}
+  .v0624-drawList li{
+    display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 8px;padding:8px;
+  }
+  .v0624-drawName{justify-content:flex-start;gap:5px;font-size:1rem}
+  .v0624-drawList small{grid-column:1/-1;text-align:end}
+  .v0624-pair{gap:7px}
+  .v0624-dice{gap:4px}
+  #arenaOrder summary strong{font-size:1.04rem}
+  #arenaOrder summary{min-height:36px}
+  #arenaPlayers .v0622-playerLabel{font-size:1rem}
+}
+@media(prefers-reduced-motion:reduce){
+  #arenaOrder .cubeWrap.rolling,.v0624-pair.is-rolling strong{animation:none}
+}
+
+#arenaMatch.v0624-results .v060-turnbar{display:none}
+#arenaMatch.v0624-results .v0622-victory h2 .v0622-flag{margin-inline-end:12px;transform:scale(1.2)}
+#arenaMatch.v0624-results .v0622-table .v0622-flag{margin-inline-end:5px}
+#arenaMatch.v0624-results .v0622-table td:last-child{color:#ffe49e}
+#arenaPanel,#arenaMatch,#arenaFinal{min-width:0;max-width:100%}
+
+/* Scores stay visible on narrow phones, including 7-round matches. */
+@media(max-width:740px){
+  #arenaFinal{padding:10px}
+  .v0622-tableWrap .v0622-table,.v0622-table caption,.v0622-table tbody{display:block;width:100%;min-width:0}
+  .v0622-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .v0622-table tbody tr{
+    display:flex;flex-flow:row wrap;align-items:center;gap:6px 5px;
+    padding:9px 5px;border-top:1px solid #624181;
+  }
+  .v0622-table tbody tr.v0622-winnerRow{border-radius:8px;border-color:#967242}
+  .v0622-table tbody tr :is(td,th){border:0;padding:0;min-width:0;max-width:none;white-space:normal}
+  .v0622-table tbody tr th[scope="row"]{order:-2;flex:1 1 0;overflow-wrap:anywhere;line-height:1.35}
+  .v0622-table tbody tr td:first-child{order:-3;font-weight:800;min-width:1.15em}
+  .v0622-table tbody tr td:last-child{order:-1;display:grid;min-width:3.3em;font-size:1.1rem}
+  .v0622-table tbody tr::after{content:"";flex-basis:100%;height:0;order:0}
+  .v0622-table tbody tr td[data-col]:not(:last-child){order:1;flex:1 0 auto;padding:1px;font-size:.81rem}
+  .v0622-table tbody td[data-col]::before{display:block;content:attr(data-col);font-size:.68rem;color:#decae7;margin-bottom:2px}
+  .v0622-table td[data-col]:last-child::before{color:#ffdc91}
+  .v0622-table caption{font-size:.87rem}
+  .v0622-victory h2{line-height:1.25}
+}

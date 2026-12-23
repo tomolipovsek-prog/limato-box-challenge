@@ -1,6 +1,6 @@
-/* LiMATO Box Challenge v0.6.1 — Turn & Timer UI patch
+/* LiMATO Box Challenge v0.6.25 — Turn & Timer UI patch
    Additive patch: v0.6.0 core/Arena remains intact.
-   Server-side ordering and timers are implemented by supabase-v061-migration.sql.
+   Server-side ordering and timers are implemented by 01-ARENA-v0625.sql.
 */
 (function(){
   "use strict";
@@ -9,16 +9,16 @@
 
   const TXT={
     sl:{
-      hint:"Vrstni red določi prijava. Čas velja za CELO rundo: 1–9 = 40 s · 1–12 = 45 s · 1–15 = 50 s · 1–18 = 60 s. Po vsakih 1.000 dokončanih tekmah −1 s, največ −5 s.",
+      hint:"Vsak vrže dve kocki. Začne najvišja vsota. Samo izenačeni mečejo znova. Čas za celo rundo je odvisen od Boxa. 1–9 = 40 s · 1–12 = 45 s · 1–15 = 50 s · 1–18 = 60 s. Po vsakih 1.000 dokončanih tekmah −1 s, največ −5 s.",
       title:"⚡ Arena: vrstni red in čas",
-      body:"Prvi prijavljeni začne, nato se igralci vrstijo po zaporedju prijave. Ura teče skozi celotno igralčevo rundo — med meti, razmišljanjem in provokacijami. Če igralec konča prej, igra takoj preide na naslednjega. Če čas poteče, se runda zaključi z zatečenim rezultatom (preostale odprte številke + pribitki). Časi: Classic 40 s, Extended 45 s, Pro 50 s, Master 60 s. Po vsakih 1.000 dokončanih tekmah se igralčev čas zmanjša za 1 sekundo, največ za 5 sekund.",
+      body:"Žreb z dvema kockama določi vrstni red za vse runde. Začne najvišja vsota. Ob izenačenju znova mečejo samo izenačeni igralci. Ura teče skozi celotno igralčevo rundo — med meti, razmišljanjem in provokacijami. Če igralec konča prej, igra takoj preide na naslednjega. Če čas poteče, se runda zaključi z zatečenim rezultatom (preostale odprte številke + pribitki). Časi: Classic 40 s, Extended 45 s, Pro 50 s, Master 60 s. Po vsakih 1.000 dokončanih tekmah se igralčev čas zmanjša za 1 sekundo, največ za 5 sekund.",
       community:"🎤 Community Voice",
       communityBody:"Komentarji so omejeni na 75 znakov in gredo najprej v pregled. Provokacije in humor so dobrodošli; grožnje, grobe žaljivke, opolzkost in podobna vsebina niso sprejeti."
     },
     en:{
-      hint:"Queue order determines play order. Timer covers the WHOLE round: 1–9 = 40 s · 1–12 = 45 s · 1–15 = 50 s · 1–18 = 60 s. Every 1,000 completed matches reduces time by 1 s, max −5 s.",
+      hint:"Everyone rolls two dice. Highest total starts. Only tied players roll again. Round time depends on the Box. 1–9 = 40 s · 1–12 = 45 s · 1–15 = 50 s · 1–18 = 60 s. Every 1,000 completed matches reduces time by 1 s, max −5 s.",
       title:"⚡ Arena: order and timer",
-      body:"The first player to join starts, then play follows queue order. The clock runs for the player's entire round — throws, thinking and provocations included. If a player finishes early, play passes immediately. If time expires, the current round state becomes the score (remaining open numbers + penalties). Times: Classic 40 s, Extended 45 s, Pro 50 s, Master 60 s. Every 1,000 completed matches reduces that player's time by 1 second, up to 5 seconds.",
+      body:"Two dice decide the order for all rounds. The highest total starts. Tied players roll again. The clock runs for the player's entire round — throws, thinking and provocations included. If a player finishes early, play passes immediately. If time expires, the current round state becomes the score (remaining open numbers + penalties). Times: Classic 40 s, Extended 45 s, Pro 50 s, Master 60 s. Every 1,000 completed matches reduces that player's time by 1 second, up to 5 seconds.",
       community:"🎤 Community Voice",
       communityBody:"Comments are limited to 75 characters and are reviewed before entering the shared pool. Witty provocation and humor are welcome; threats, severe abuse and sexual obscenity are rejected."
     }
@@ -29,9 +29,9 @@
   }
 
   function updateVersion(){
-    document.title="LiMATO Box Challenge v0.6.1";
+    document.title="LiMATO Box Challenge v0.6.25";
     const sub=document.querySelector(".brandWrap p");
-    if(sub) sub.textContent="Arena Beta v0.6.1";
+    if(sub) sub.textContent="Arena Beta v0.6.25";
   }
 
   function addArenaHint(){

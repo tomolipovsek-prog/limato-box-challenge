@@ -1,4 +1,4 @@
-// LiMATO Box Challenge v0.6.0 — Arena/Supabase data layer.
+// LiMATO Box Challenge v0.6.25 — Arena/Supabase data layer.
 // Uses its own persisted auth storage so the proven v0.5 Invite Room remains untouched.
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
@@ -73,25 +73,20 @@ async function verifyEmailIdentity(email, token){
 }
 
 async function joinQueue(settings){
-  const u=await ensureAuth();
+  if(!window.LBCIdentity?.codes.includes(settings.countryCode))throw new Error("Izberi državo.");
+  if(!window.LBCIdentity?.validName(settings.nickname))throw new Error("Preveri igralno ime.");
+  await ensureAuth();
   await upsertProfile(settings.nickname, settings.completedGames||0);
-  if(typeof settings.countryCode==="string"){
-    const value=/^[A-Z]{2}$/.test(settings.countryCode)?settings.countryCode:null;
-    // Older databases have no country_code column; inspect the profile without requesting an unknown column.
-    const {data:profile,error:profileError}=await sb.from("lbc_profiles").select("*").eq("owner_id",u.id).maybeSingle();
-    if(!profileError && profile && Object.prototype.hasOwnProperty.call(profile,"country_code")){
-      const {error:countryError}=await sb.from("lbc_profiles").update({country_code:value}).eq("owner_id",u.id);
-      if(countryError) console.warn("Country preference not saved",countryError.code);
-    }
-  }
-  const {data,error}=await sb.rpc("lbc_arena_join_queue",{
-    p_nickname:settings.nickname,
-    p_max_number:Number(settings.maxNumber),
-    p_rounds:Number(settings.rounds),
-    p_player_count:Number(settings.playerCount),
-    p_persona:settings.persona
+  const {data,error}=await sb.rpc("lbc_arena_join_v0624",{
+    p_nickname:settings.nickname, p_max_number:Number(settings.maxNumber),
+    p_rounds:Number(settings.rounds),p_player_count:Number(settings.playerCount),
+    p_persona:settings.persona,
+    p_country_code:settings.countryCode
   });
-  if(error) throw error;
+  if(error?.code==="PGRST202"||error?.code==="42883"){
+    throw new Error("Arena v0.6.25 potrebuje posodobitev SQL. Če je že nameščena, počakaj nekaj sekund in osveži stran.");
+  }
+  if(error)throw error;
   const row=Array.isArray(data)?data[0]:data;
   return row || {out_match_id:null,out_status:"queued",out_waiting:1};
 }
@@ -121,22 +116,19 @@ async function cancelQueue(){
 
 async function getMatch(matchId){
   const u=await ensureAuth();
-  const [{data:match,error:me},{data:humans,error:pe},{data:states,error:se},{data:bots,error:be}] = await Promise.all([
-    sb.from("lbc_arena_matches").select("*").eq("id",matchId).single(),
-    sb.from("lbc_arena_players").select("*").eq("match_id",matchId).order("seat",{ascending:true}),
-    sb.from("lbc_arena_state").select("*").eq("match_id",matchId),
-    sb.from("lbc_arena_ai_slots").select("*").eq("match_id",matchId).order("seat",{ascending:true})
-  ]);
-  if(me) throw me;
-  if(pe) throw pe;
-  if(se) throw se;
-  if(be) throw be;
+  // One PostgreSQL statement, so a finished status and the final scores are consistent.
+  const sent=Date.now();
+  const {data,error}=await sb.rpc("lbc_arena_snapshot_v0624",{p_match_id:matchId});
+  if(error)throw error;
+  if(!data?.match)throw new Error("Tekma ni dosegljiva.");
+  const {match,humans,bots,states,server_time}=data;
+  const offset=Date.parse(server_time)-(sent+Date.now())/2;
   const ai=(bots||[]).map(b=>({
     ...b,is_ai:true,owner_id:`ai:${matchId}:${b.seat}`,
     completed_games:0
   }));
   const players=[...(humans||[]),...ai].sort((a,b)=>a.seat-b.seat);
-  return {match,players,states:states||[],userId:u.id};
+  return {match,players,states:states||[],userId:u.id,offset};
 }
 
 function subscribeMatch(matchId, onChange){
@@ -155,23 +147,22 @@ async function unsubscribe(channel){
 }
 
 async function saveState(matchId, snapshot){
-  const u=await ensureAuth();
   const payload={
-    match_id:matchId,
-    owner_id:u.id,
-    nickname:String(snapshot.nickname||"").slice(0,24),
     round_number:Number(snapshot.roundNumber)||1,
     open_numbers:Array.isArray(snapshot.openNumbers)?snapshot.openNumbers:[],
     dice_values:Array.isArray(snapshot.diceValues)?snapshot.diceValues:[],
     target:Number.isFinite(snapshot.target)?snapshot.target:null,
     round_score:Number(snapshot.roundScore)||0,
     total_score:Number(snapshot.totalScore)||0,
-    message:String(snapshot.message||"").slice(0,180),
-    updated_at:new Date().toISOString()
+    message:String(snapshot.message||"").slice(0,180)
   };
-  const {error}=await sb.from("lbc_arena_state").upsert(payload,{onConflict:"match_id,owner_id"});
-  if(error) throw error;
+  const {data,error}=await sb.rpc("lbc_arena_frame_v0624",{
+    p_match_id:matchId,p_seat:Number(snapshot.seat),p_round_number:payload.round_number,p_frame:payload
+  });
+  if(error)throw error;
+  return data;
 }
+
 
 async function completeTurn(matchId, roundNumber, roundScore){
   const {data,error}=await sb.rpc("lbc_arena_complete_turn",{

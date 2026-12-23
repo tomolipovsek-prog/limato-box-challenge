@@ -120,7 +120,7 @@ function renderHelp(){let h=H[s.lang]||H.en;let x=HX[s.lang]||HX.en;$('helpTitle
 function openHelp(){renderHelp();$('helpOverlay').hidden=false}
 function closeHelp(){$('helpOverlay').hidden=true}
 function arrangeMobile(){if(isMobile()){let sw=$('diceSwitch'),layout=$('playArea');if(sw&&layout&&layout.nextElementSibling!==sw)layout.after(sw)}}
-function focusPlay(){if(!isMobile())return;arrangeMobile();requestAnimationFrame(()=>{let c=document.querySelector('.controls');if(!c)return;let offset=isIOS()?72:18;let top=c.getBoundingClientRect().top+window.scrollY-offset;window.scrollTo({top:Math.max(0,top),behavior:'smooth'})})}
+function focusPlay(){if(!isMobile())return;arrangeMobile();requestAnimationFrame(()=>{let c=document.querySelector('.controls');if(!c)return;let offset=Math.max(isIOS()?72:18,(document.querySelector(".strip")?.offsetHeight||0)+16);let top=c.getBoundingClientRect().top+window.scrollY-offset;window.scrollTo({top:Math.max(0,top),behavior:'smooth'})})}
 function setPlaying(v){$('game').classList.toggle('mobile-playing',v&&isMobile());if(v)focusPlay()}
 function setMsg(x){$("message").textContent=x}
 function lockSetup(v){["name","mode","rounds"].forEach(id=>$(id).disabled=v);$("start").disabled=v}
@@ -134,7 +134,18 @@ function flatDie(v){let f=document.createElement("div");f.className="flatDie";pi
 function cube(v){let w=document.createElement("div");w.className="cubeWrap rolling";let c=document.createElement("div");c.className="cube";[["front",3],["back",4],["right",2],["left",5],["top",1],["bottom",6]].forEach(([cl,n])=>{let f=document.createElement("div");f.className="face "+cl;pips[n].forEach(p=>{let d=document.createElement("span");d.className="pip "+p;f.appendChild(d)});c.appendChild(f)});let flat=flatDie(v);flat.hidden=true;w.appendChild(c);w.appendChild(flat);requestAnimationFrame(()=>c.style.transform=`rotateX(${720+Math.random()*360}deg) rotateY(${720+Math.random()*360}deg)`);setTimeout(()=>{w.classList.remove("rolling");c.hidden=true;flat.hidden=false},820);return w}
 function showDice(vals){$("dice").innerHTML="";vals.forEach(v=>$("dice").appendChild(cube(v)))}
 function provoke(){let p=$("persona").value,a=A[s.lang]||A.en,m=a[p]||a.friend;$("ai").textContent=p==="silent"?"":"🤖 "+m[Math.floor(Math.random()*m.length)]}
-async function roll(){if(!s.active||s.rolling||s.rolled)return;focusPlay();s.rolling=true;$("roll").disabled=true;$("change").disabled=true;$("diceChoice").disabled=true;let vals=Array.from({length:s.dice},()=>1+Math.floor(Math.random()*6));showDice(vals);await sleep(900);s.target=sum(vals);s.rolled=true;s.rolling=false;$("target").textContent=s.target;if(!combo(s.open,s.target))finish(`${tr("nomove")}: ${s.target}.`);else{setMsg(`${tr("choose")} ${s.target}.`);provoke()}}
+async function roll(){
+  if(!s.active||s.rolling||s.rolled)return;
+  const board=s.open;
+  focusPlay();s.rolling=true;$("roll").disabled=true;$("change").disabled=true;$("diceChoice").disabled=true;
+  const vals=Array.from({length:s.dice},()=>1+Math.floor(Math.random()*6));
+  showDice(vals);await sleep(900);
+  // Timeout or a turn change may have replaced this board during the animation.
+  if(!s.active||!s.rolling||s.open!==board)return;
+  s.target=sum(vals);s.rolled=true;s.rolling=false;$("target").textContent=s.target;
+  if(!combo(s.open,s.target))finish(`${tr("nomove")}: ${s.target}.`);
+  else{setMsg(`${tr("choose")} ${s.target}.`);provoke()}
+}
 function closeNums(){if(sum(s.sel)!==s.target)return;s.open=s.open.filter(n=>!s.sel.includes(n));s.sel=[];s.target=null;s.rolled=false;$("target").textContent="–";$("selected").textContent="0";$("dice").innerHTML="";$("close").disabled=true;renderTiles();update();if(!s.open.length){s.perfect=true;finish(tr("perfect"))}else{$("roll").disabled=false;$("change").disabled=s.switches>=3;$("diceChoice").disabled=s.switches>=3;setMsg(tr("ok"))}}
 function changeDice(){if(!s.active||s.rolled||s.rolling)return;let n=+$("diceChoice").value;if(n===s.dice){setMsg(tr("differentDice"));return}if(s.switches>=3)return;s.penalty+=penaltySteps[s.switches];s.switches++;s.dice=n;update();setMsg(`${tr("switchDone")}: +${s.penalty}.`);$("ai").textContent="🤖 "+((A[s.lang]||A.en).paid);if(s.switches>=3){$("change").disabled=true;$("diceChoice").disabled=true}}
 function finish(reason){s.rolled=false;s.rolling=false;$("roll").disabled=true;$("close").disabled=true;$("change").disabled=true;$("diceChoice").disabled=true;let r=sum(s.open)+s.penalty;s.results.push(r);renderResults();update();onlineHook("progress",{round:s.round,roundScore:r,total:sum(s.results),rounds:s.rounds});if(s.perfect)celebrate();if(s.round>=s.rounds){s.active=false;setPlaying(false);lockSetup(false);$("new").disabled=false;$("next").hidden=true;let t=sum(s.results);saveBest(t);setMsg(`${reason} ${tr("end")}: ${t}.`);telemetry("finish_match",{box:s.max,rounds:s.rounds,total:t,language:s.lang});onlineHook("matchFinished",{total:t,box:s.max,rounds:s.rounds})}else{$("next").hidden=false;setMsg(`${reason} ${tr("score")}: ${r}.`)}}

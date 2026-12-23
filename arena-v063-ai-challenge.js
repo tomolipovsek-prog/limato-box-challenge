@@ -1,4 +1,4 @@
-/* LiMATO Box Challenge v0.6.19 — AI FINAL ROUND TIMER FIX COMPLETE
+/* LiMATO Box Challenge v0.6.25 — AI Challenge
    Additive patch: keeps Solo / Invite / Arena / Hard Mode intact.
    AI opponent uses the same Box, rounds, dice-change penalties and scoring rules.
 */
@@ -22,7 +22,7 @@ async function aiPause(ms){ await sleep(Math.max(80,Math.round(ms))); }
 
 const TURN_SECONDS={9:40,12:45,15:50,18:60};
 const ai={
-  enabled:false, level:"challenger", results:[], roundLogs:[], running:false,
+  enabled:false, started:false, level:"challenger", results:[], roundLogs:[], running:false,
   turnTimer:null, turnEndsAt:0, turnOwner:null, starter:"human", generation:0, orderFirst:"human", orderWaiting:false, orderHuman:null, orderAI:null, matchTempo:1.42, lastHumanResultsSeen:0
 };
 
@@ -34,7 +34,7 @@ function renderTurnTimer(){
   if(!el)return;
   if((!s?.active && !(ai.running && ai.turnOwner==="ai")) || !ai.turnEndsAt){el.textContent="--:--";return;}
   const left=Math.max(0,Math.ceil((ai.turnEndsAt-Date.now())/1000));
-  el.textContent=`00:${String(left).padStart(2,"0")}`;
+  el.textContent=`${String(Math.floor(left/60)).padStart(2,"0")}:${String(left%60).padStart(2,"0")}`;
   const wrap=$("aiTurnTimerWrap");
   if(wrap){
     wrap.style.color=left<=7?"#ff9a9a":"#ffd66d";
@@ -122,7 +122,7 @@ function injectUI(){
   mount.appendChild(box);
   mountTurnTimerInResultsPanel();
 
-  pm.addEventListener("change",()=>{syncMode(); stopTurnTimer(); syncUnifiedTimerMode();});
+  pm.addEventListener("change",()=>{ai.started=false; syncMode(); stopTurnTimer(); syncUnifiedTimerMode();});
   $("name")?.addEventListener("input",()=>{
     if($("aiHumanName")) $("aiHumanName").textContent=$("name").value.trim()||"Igralec";
   });
@@ -150,7 +150,10 @@ function mountTurnTimerInResultsPanel(){
 async function decideWhoStarts(){
   if(!ai.enabled)return "human";
   const host=$("aiStartRoll");
-  const human=$("name")?.value.trim()||"Igralec";
+  // The draw uses HTML for emphasis. Treat the nickname only as text.
+  const nick=document.createElement("span");
+  nick.textContent=$("name")?.value.trim()||"Igralec";
+  const human=nick.innerHTML;
   ai.orderWaiting=true; ai.orderHuman=null; ai.orderAI=null;
   // Alternate who is invited to make the first live order roll from match to match.
   const first=ai.orderFirst;
@@ -388,8 +391,17 @@ async function showAIRound(roundIndex,r){
   if($("ai")) $("ai").textContent=`🤖 AI R${roundIndex+1}: ${actual.score}`;
   stopTurnTimer(); flashAICloseButton(false); await aiPause(350); restoreHumanBoard(); return actual;
 }
+function waitForFinalAI(){
+  if(!ai.started || s.results.length!==s.rounds || ai.results[s.rounds-1]!==undefined)return;
+  // Solo unlocks the controls when the last human score is saved. In a duel
+  // the AI may still have its last round to play before the result is final.
+  lockSetup(true);
+  $("new").disabled=true;
+}
+
 async function runAIForHumanRound(roundIndex){
   if(!ai.enabled || ai.running || ai.results[roundIndex] !== undefined) return;
+  waitForFinalAI();
   ai.running=true;
   stopTurnTimer();
   const humanState=humanRoundSnapshot();
@@ -423,6 +435,9 @@ function finalVerdict(){
     h<a ? `🏆 Zmagovalec je ${human}! ${h} : ${a}` :
     h>a ? `🏆 Zmagovalec je LiMATO AI! ${h} : ${a}` :
           `🤝 Neodločeno! ${h} : ${a}`;
+  ai.started=false;
+  lockSetup(false);
+  $("new").disabled=false;
 }
 function resetAI(){
   stopTurnTimer();
@@ -440,6 +455,7 @@ const oldStart=startMatch;
 startMatch=async function(){
   resetAI();
   oldStart();
+  ai.started=ai.enabled;
   mountTurnTimerInResultsPanel();
   if(!ai.enabled){ if($("playMode")?.value!=="arena" && s.active) startTurnTimer("human"); return; }
 
@@ -484,6 +500,7 @@ finish=function(reason){
   const idx=before;
 
   if(ai.enabled && s.results.length>before){
+    waitForFinalAI();
     renderAI();
     if($("next")) $("next").hidden=true;
     (async()=>{
@@ -557,7 +574,9 @@ document.addEventListener("click",e=>{
 // human round result appears, AI takes that same round automatically — no NEXT click.
 setInterval(()=>{
   try{
-    if(!ai.enabled || ai.running || !s || !Array.isArray(s.results)) return;
+    // Choosing AI after Solo or Arena leaves the previous scores on screen.
+    // They never belong to the AI until the user actually starts a match.
+    if(!ai.started || !ai.enabled || ai.running || !s || !Array.isArray(s.results)) return;
     const humanCount=s.results.length;
     if(humanCount<=0){ ai.lastHumanResultsSeen=0; return; }
     ai.lastHumanResultsSeen=Math.max(ai.lastHumanResultsSeen,humanCount);
@@ -621,7 +640,7 @@ function bootAIChallenge(){
         $("name").addEventListener("change",syncHumanName);
         syncHumanName();
       }
-      console.info("LiMATO Box Challenge v0.6.19 AI FINAL ROUND TIMER FIX COMPLETE mounted");
+      console.info("LiMATO Box Challenge v0.6.25 AI Challenge mounted");
     }else if(tries>=100){
       clearInterval(timer);
       console.warn("LiMATO AI Challenge: #playMode was not created in time.");
@@ -629,5 +648,5 @@ function bootAIChallenge(){
   },100);
 }
 bootAIChallenge();
-console.info("LiMATO Box Challenge v0.6.19 AI FINAL ROUND TIMER FIX COMPLETE loaded");
+console.info("LiMATO Box Challenge v0.6.25 AI Challenge loaded");
 })();
