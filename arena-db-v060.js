@@ -1,4 +1,4 @@
-// LiMATO Box Challenge v0.6.25 — Arena/Supabase data layer.
+// LiMATO Box Challenge v0.6.27 — Arena/Supabase data layer.
 // Uses its own persisted auth storage so the proven v0.5 Invite Room remains untouched.
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
@@ -39,44 +39,101 @@ async function isPermanent(){
   return !!u && !u.is_anonymous;
 }
 
-async function upsertProfile(nickname, completedGames=0){
+// The guest and the permanent account share the same user id.
+// Country is a player's choice, never inferred from language, IP or email.
+const localized=(sl,en)=>document.getElementById("lang")?.value==="sl"?sl:en;
+const countryValid=code=>!!window.LBCIdentity?.codes.includes(code);
+const profileCountry=u=>u?.user_metadata?.lbc_country_code;
+const sameIdError=()=>new Error(localized("Račun se je spremenil. Osveži igro.","Account changed. Reload the game."));
+function requireIdentity(person){
+  const shownName=String(document.getElementById("name")?.value||"").trim().replace(/\s+/g," ");
+  if(!window.LBCIdentity?.validName(person?.nickname)||shownName!==person.nickname)
+    throw new Error(localized("Preveri igralno ime.","Check your nickname."));
+  if(!countryValid(person.countryCode)||document.getElementById("arenaCountry")?.value!==person.countryCode)
+    throw new Error(localized("Za dokončanje vpisa izberi državo.","Select a country to finish registration."));
+}
+async function upsertProfile(nickname, completedGames=0, countryCode){
+  requireIdentity({nickname,countryCode});
   const u=await ensureAuth();
-  const {error}=await sb.from("lbc_profiles").upsert({
-    owner_id:u.id,
-    nickname:String(nickname||"").trim().slice(0,24),
-    completed_games:Math.max(0,Number(completedGames)||0),
-    updated_at:new Date().toISOString()
-  },{onConflict:"owner_id"});
+  const values={owner_id:u.id,nickname,updated_at:new Date().toISOString()};
+  // A country-only amendment must never reset a player's game count.
+  if(completedGames!==null)values.completed_games=Math.max(0,Number(completedGames)||0);
+  const {error}=await sb.from("lbc_profiles").upsert(values,{onConflict:"owner_id"});
   if(error) throw error;
   return u.id;
 }
 
-async function requestEmailIdentity(email){
-  await ensureAuth();
+async function savedNickname(uid){
+  const {data,error}=await sb.from("lbc_profiles").select("nickname").eq("owner_id",uid).maybeSingle();
+  if(error)throw error;
+  return data?.nickname||"";
+}
+
+function stored(u,person){
+  return u?.id===person.uid && profileCountry(u)===person.countryCode &&
+    u.user_metadata?.lbc_nickname===person.nickname && countryValid(person.countryCode);
+}
+async function savePlayerIdentity(person, forSignup=false){
+  requireIdentity(person);
+  const current=await getUser();
+  if(!current?.id||current.id!==person.uid||current.is_anonymous!==forSignup)throw sameIdError();
+  if(await upsertProfile(person.nickname,null,person.countryCode)!==person.uid)throw sameIdError();
+  requireIdentity(person);
+  const {data,error}=await sb.auth.updateUser({data:{
+    lbc_nickname:person.nickname,lbc_country_code:person.countryCode
+  }});
+  if(error)throw error;
+  const u=data?.user;
+  if(!stored(u,person)||u.is_anonymous!==forSignup)
+    throw new Error(localized("Shranjevanje države ni potrjeno. Poskusi znova.","Country not saved. Try again."));
+  return u;
+}
+
+let pendingEmail=null;
+function resetEmailIdentity(){pendingEmail=null;}
+async function requestEmailIdentity(email,person){
+  requireIdentity(person);
+  resetEmailIdentity();
+  const addr=String(email||"").trim();
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(addr))throw new Error(localized("Preveri e-naslov.","Check your email."));
+  // Persist first, because a player can follow an email link instead of entering a code.
+  await savePlayerIdentity(person,true);
+  requireIdentity(person);
   const publicUrl="https://tomolipovsek-prog.github.io/limato-box-challenge/";
-  const {data,error}=await sb.auth.updateUser(
-    {email:String(email||"").trim()},
-    {emailRedirectTo:publicUrl}
-  );
+  const {data,error}=await sb.auth.updateUser({email:addr},{emailRedirectTo:publicUrl});
   if(error) throw error;
+  if(data?.user?.id!==person.uid)throw sameIdError();
+  pendingEmail={...person,email:addr};
   return data;
 }
 
-async function verifyEmailIdentity(email, token){
-  const {data,error}=await sb.auth.verifyOtp({
-    email:String(email||"").trim(),
-    token:String(token||"").replace(/\D/g,"").slice(0,6),
-    type:"email_change"
-  });
-  if(error) throw error;
-  return data;
+async function verifyEmailIdentity(email,token,person){
+  requireIdentity(person);
+  const pending=pendingEmail;
+  const code=String(token||"").trim();
+  if(!pending||pending.uid!==person.uid||pending.nickname!==person.nickname||
+     pending.countryCode!==person.countryCode||pending.email!==email||!/^\d{6}$/.test(code))
+    throw new Error(localized("Preveri podatke in zahtevaj novo kodo.","Check your details and request a new code."));
+  const current=await getUser();
+  if(!stored(current,person)||pendingEmail!==pending)throw sameIdError();
+  requireIdentity(person);
+  const {data,error}=await sb.auth.verifyOtp({email,token:code,type:"email_change"});
+  if(error)throw error;
+  const confirmed=await getUser();
+  if(!stored(confirmed,person)||confirmed.is_anonymous!==false||
+     (confirmed.email && confirmed.email.toLowerCase()!==email.toLowerCase()))
+    throw new Error(localized("Račun še ni potrjen. Preveri e-pošto.","Account not confirmed. Check your email."));
+  resetEmailIdentity();
+  return confirmed;
 }
 
 async function joinQueue(settings){
   if(!window.LBCIdentity?.codes.includes(settings.countryCode))throw new Error("Izberi državo.");
   if(!window.LBCIdentity?.validName(settings.nickname))throw new Error("Preveri igralno ime.");
-  await ensureAuth();
-  await upsertProfile(settings.nickname, settings.completedGames||0);
+  const player=await getUser();
+  if(!player?.is_anonymous && !countryValid(profileCountry(player)))
+    throw new Error(localized("Pred igro dopolni profil in shrani državo.","Complete your country information to play."));
+  await upsertProfile(settings.nickname,settings.completedGames||0,settings.countryCode);
   const {data,error}=await sb.rpc("lbc_arena_join_v0624",{
     p_nickname:settings.nickname, p_max_number:Number(settings.maxNumber),
     p_rounds:Number(settings.rounds),p_player_count:Number(settings.playerCount),
@@ -244,6 +301,9 @@ window.LBCArenaDB={
   getUser,
   isPermanent,
   upsertProfile,
+  savedNickname,
+  savePlayerIdentity,
+  resetEmailIdentity,
   requestEmailIdentity,
   verifyEmailIdentity,
   joinQueue,

@@ -1,4 +1,4 @@
-/* LiMATO • Salon Jurija Vege · 0.6.25
+/* LiMATO • Salon Jurija Vege · 0.6.27
    The order of these codes is the order of the flag cells, never the menu sort order. */
 (()=>{
   "use strict";
@@ -24,20 +24,27 @@
   const words=()=>labels[lang()]||labels.en;
   const tidy=x=>String(x||"").trim().replace(/\s+/g," ");
   const validName=x=>{const n=[...tidy(x)].length;return n>=2&&n<=24;};
-  const key="lbc-v0625-player";
-  const get=k=>{try{return localStorage.getItem(k)}catch{return null}};
-  const set=(k,v)=>{try{localStorage.setItem(k,v)}catch{}};
-  let saved=null,names=new Map();
-  try{saved=JSON.parse(get(key))}catch{}
-  if(!nick.value)nick.value=get("lbc-v060-nickname")||"";
-  const remembered=()=>saved?.nick===tidy(nick.value)&&codes.includes(saved.code)?saved.code:"";
-  let owner=remembered()?tidy(nick.value):"";
+  // Guests must make a new choice for each match. Keep only the nickname across visits.
+  let names=new Map(),profileCode="",picked="",owner="";
+  try{if(!nick.value)nick.value=localStorage.getItem("lbc-v060-nickname")||"";}catch{}
   function remember(){
-    if(!validName(nick.value)||!codes.includes(country.value))return;
-    owner=tidy(nick.value);
-    saved={nick:owner,code:country.value};
-    set(key,JSON.stringify(saved));
-    set("lbc-v060-nickname",owner);
+    if(!validName(nick.value))return;
+    try{localStorage.setItem("lbc-v060-nickname",tidy(nick.value));}catch{}
+  }
+  function hasSelection(){
+    return codes.includes(country.value) && (profileCode||picked)===country.value;
+  }
+  function caption(){
+    const profile=!!profileCode||byId("v060RegisterOverlay")?.open;
+    const label=lang()==="sl"?(profile?"Država (državljanstvo)":"Država"):
+      lang()==="en"?(profile?"Country of citizenship":"Country"):words()[0];
+    byId("arenaCountryLabel").textContent=label;
+  }
+  function resetChoice(){
+    picked="";owner="";country.value=profileCode;
+    country.disabled=!!profileCode||nick.disabled;
+    byId("identityCountry").classList.toggle("vg-profile",!!profileCode);
+    clear();caption();badge();
   }
   function displayName(c){return names.get(c)||""}
   function badge(){
@@ -54,8 +61,8 @@
     player.append(copy,document.createTextNode(displayName(c)));
   }
   function translateCountry(value){
-    const l=lang(),[label,prompt]=words();
-    byId("arenaCountryLabel").textContent=label;
+    const l=lang(),[,prompt]=words();
+    caption();
     byId("salon").textContent=l==="sl"?"Salon Jurija Vege":"Jurij Vega · "+(l==="en"?"The Salon":"Salon");
     let intl;
     try{intl=new Intl.DisplayNames([l],{type:"region",fallback:"none"})}catch{}
@@ -72,39 +79,43 @@
   }
   function validate(){
     clear();
-    const field=!validName(nick.value)?nick:!codes.includes(country.value)?country:null;
+    const field=!validName(nick.value)?nick:!hasSelection()?country:null;
     if(!field){remember();return true}
     error.textContent=field===nick?(words()[2]||byId("name").previousElementSibling.textContent+" · 2–24"):
-      (lang()==="sl"?"Za začetek izberi svojo državo v polju »Narodnost«.":words()[1]);
+      (lang()==="sl"?"Pred vsako poskusno tekmo izberi svojo državo.":words()[1]);
     error.hidden=false;
     field.setAttribute("aria-invalid","true");field.focus();
     return false;
   }
-  translateCountry(remembered());
+  translateCountry("");
   country.addEventListener("change",()=>{
-    clear();owner=tidy(nick.value);badge();remember();
+    if(profileCode){resetChoice();return;}
+    picked=codes.includes(country.value)?country.value:"";
+    owner=tidy(nick.value);clear();badge();remember();
   });
   nick.addEventListener("input",()=>{
     clear();const name=tidy(nick.value);
-    if(owner&&name!==owner || !country.value){
-      country.value=remembered();owner=country.value?name:"";badge();
-    }
+    if(!profileCode && owner && owner!==name)resetChoice();
     byId("player").textContent=name||"–";
   });
+  nick.addEventListener("change",()=>{
+    if(!owner && picked && validName(nick.value))owner=tidy(nick.value);
+  });
   byId("lang").addEventListener("change",()=>{
-    translateCountry(country.value);
+    translateCountry(profileCode||picked);
     if(!error.hidden)validate();
   });
   // Capture before the mode-specific handlers, including on slow first loads.
   window.addEventListener("click",e=>{
-    if(e.target.closest?.("#start,#new,#arenaFind,#createRoom,#joinRoom")&&!validate()){
+    if(e.target.closest?.("#start,#new,#arenaFind,#createRoom,#joinRoom")&&
+       (!window.LBCArenaV060?.accountReady?.()||!validate())){
       e.preventDefault();e.stopImmediatePropagation();
     }
   },true);
   function lock(){
     if(byId("playMode")?.value==="arena")return; // lockArena also accounts for spectators and queueing.
     for(const id of ["arenaCountry","playMode","v062Difficulty","aiLevel"]){
-      const el=byId(id);if(el)el.disabled=nick.disabled;
+      const el=byId(id);if(el)el.disabled=nick.disabled||(id==="arenaCountry"&&!!profileCode);
     }
   }
   new MutationObserver(lock).observe(nick,{attributes:true,attributeFilter:["disabled"]});
@@ -134,6 +145,13 @@
     byId("sampleTiles").remove();byId("vgDice").remove();byId("mode").removeEventListener("change",sample);
   });
   live.observe(byId("tiles"),{childList:true});
-  window.LBCIdentity=Object.freeze({codes,displayName,validate,validName});
-  window.addEventListener("load",()=>{if(!nick.disabled)byId("start").disabled=false;},{once:true});
+  function restore(name,code){
+    profileCode=codes.includes(code)?code:"";
+    nick.value=name;
+    resetChoice();
+    nick.dispatchEvent(new Event("input",{bubbles:true}));
+    if(profileCode)remember();
+  }
+  window.LBCIdentity=Object.freeze({codes,displayName,validate,validName,restore,resetChoice,caption,hasSelection});
+  window.addEventListener("load",()=>{if(!nick.disabled && window.LBCArenaV060?.arena?.accountLoaded)byId("start").disabled=false;},{once:true});
 })();

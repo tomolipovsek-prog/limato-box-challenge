@@ -3,7 +3,7 @@
 (function(){
   "use strict";
 
-  const V="0.6.25";
+  const V="0.6.27";
   const TRIAL_LIMIT=7;
   const TIME_BY_BOX={9:40,12:45,15:50,18:60};
   const LS={
@@ -21,7 +21,7 @@
   const arena={
     db:null,
     user:null,
-    permanent:false,
+    permanent:false,account:null,accountLoaded:false,accountError:"",
     queueTimer:null,
     heartbeatTimer:null,
     matchTimer:null,
@@ -53,7 +53,7 @@
   }
   function lockArena(locked){
     ["name","mode","rounds","persona","playMode","arenaPlayerCount","arenaCountry","v062Difficulty"].forEach(id=>{
-      if(q(id))q(id).disabled=locked;
+      if(q(id))q(id).disabled=locked||(id==="arenaCountry"&&arena.permanent&&knownCountry(arena.account));
     });
   }
   const COUNTRY_CODES=["AD","AE","AF","AG","AI","AL","AM","AO","AQ","AR","AS","AT","AU","AW","AX","AZ","BA","BB","BD","BE","BF","BG","BH","BI","BJ","BL","BM","BN","BO","BQ","BR","BS","BT","BV","BW","BY","BZ","CA","CC","CD","CF","CG","CH","CI","CK","CL","CM","CN","CO","CR","CU","CV","CW","CX","CY","CZ","DE","DJ","DK","DM","DO","DZ","EC","EE","EG","EH","ER","ES","ET","FI","FJ","FK","FM","FO","FR","GA","GB","GD","GE","GF","GG","GH","GI","GL","GM","GN","GP","GQ","GR","GS","GT","GU","GW","GY","HK","HM","HN","HR","HT","HU","ID","IE","IL","IM","IN","IO","IQ","IR","IS","IT","JE","JM","JO","JP","KE","KG","KH","KI","KM","KN","KP","KR","KW","KY","KZ","LA","LB","LC","LI","LK","LR","LS","LT","LU","LV","LY","MA","MC","MD","ME","MF","MG","MH","MK","ML","MM","MN","MO","MP","MQ","MR","MS","MT","MU","MV","MW","MX","MY","MZ","NA","NC","NE","NF","NG","NI","NL","NO","NP","NR","NU","NZ","OM","PA","PE","PF","PG","PH","PK","PL","PM","PN","PR","PS","PT","PW","PY","QA","RE","RO","RS","RU","RW","SA","SB","SC","SD","SE","SG","SH","SI","SJ","SK","SL","SM","SN","SO","SR","SS","ST","SV","SX","SY","SZ","TC","TD","TF","TG","TH","TJ","TK","TL","TM","TN","TO","TR","TT","TV","TW","TZ","UA","UG","UM","US","UY","UZ","VA","VC","VE","VG","VI","VN","VU","WF","WS","YE","YT","ZA","ZM","ZW","XK"];
@@ -104,7 +104,7 @@
   function validNick(){ return nick().length>=2; }
   function rawCompleted(){ return Math.max(0,+localStorage.getItem("lbc-completed-games")||0); }
   function ensureBaseline(){
-    if(localStorage.getItem(LS.baseline)===null) localStorage.setItem(LS.baseline,String(rawCompleted()));
+    if(localStorage.getItem(LS.baseline)===null) localStorage.setItem(LS.baseline,"0");
   }
   function trialUsed(){ ensureBaseline(); return Math.max(0,rawCompleted()-(+localStorage.getItem(LS.baseline)||0)); }
   function trialLeft(){ return Math.max(0,TRIAL_LIMIT-trialUsed()); }
@@ -114,12 +114,12 @@
     sl:{
       arena:"⚡ LiMATO ARENA", arenaSub:"Samodejno poišče igralce z enakim Boxom in številom rund.",
       players:"Igralcev", find:"IGRAJ ONLINE", cancel:"PREKLIČI", inviteMode:"🔗 Online soba – povabi", arenaMode:"⚡ Arena – samodejno",
-      nicknameNeed:"Najprej vpiši vzdevek (najmanj 2 znaka).", trial:n=>`Brezplačni preizkus: ${Math.min(trialUsed(),TRIAL_LIMIT)}/${TRIAL_LIMIT} dokončanih tekem`,
+      nicknameNeed:"Najprej vpiši vzdevek (najmanj 2 znaka).", trial:n=>`Gost · ${Math.min(trialUsed(),TRIAL_LIMIT)}/${TRIAL_LIMIT} tekem`,
       registered:"LiMATO Player račun ✓", searching:n=>`Iščem soigralce… prijavljenih približno ${n}.`,
       matched:"Tekmeci najdeni. Arena se začenja!", turn:"Na potezi", round:"Runda", time:"Čas", watching:"V živo spremljaš",
       you:"TI", timedOut:"⏱️ Čas je potekel.", syncing:"Sinhroniziram Areno…", arenaError:"Arena trenutno ni dosegljiva.",
       community:"Community Voice", communitySub:"Dodaj kratko provokacijo ali komentar. Največ 75 znakov.", addComment:"🎤 DODAJ SVOJ KOMENTAR",
-      registerTitle:"🌿 Ustvari LiMATO Player račun", registerIntro:"Odigral si prvih 7 tekem. Za nadaljevanje poveži račun z e-pošto. Brez gesla.",
+      registerTitle:"Ustvari račun", registerIntro:"Končal si sedem poskusnih tekem.",
       email:"E-pošta", sendCode:"POŠLJI KODO", otp:"6-mestna koda", verify:"POTRDI", close:"ZAPRI",
       privacy:"E-pošta je namenjena prijavi v igralni račun, ne oglaševanju.", codeSent:"Koda je poslana. Preveri e-pošto.",
       verified:"Račun je potrjen. Dobrodošel nazaj v Areno! 🚀", manualLink:"Če Supabase javi napako, preveri nastavitev »Allow manual linking«.",
@@ -138,7 +138,7 @@
       matched:"Players found. Arena is starting!", turn:"Turn", round:"Round", time:"Time", watching:"Watching live",
       you:"YOU", timedOut:"⏱️ Time is up.", syncing:"Syncing Arena…", arenaError:"Arena is currently unavailable.",
       community:"Community Voice", communitySub:"Add a short provocation or comment. Max 75 characters.", addComment:"🎤 ADD YOUR COMMENT",
-      registerTitle:"🌿 Create your LiMATO Player account", registerIntro:"You completed your first 7 matches. Link an email to continue. No password.",
+      registerTitle:"Create your account", registerIntro:"You have finished your seven trial matches.",
       email:"Email", sendCode:"SEND CODE", otp:"6-digit code", verify:"VERIFY", close:"CLOSE",
       privacy:"Email is used for signing into your player account, not advertising.", codeSent:"Code sent. Check your email.",
       verified:"Account verified. Welcome back to the Arena! 🚀", manualLink:"If Supabase reports an error, check »Allow manual linking«.",
@@ -274,29 +274,50 @@
     rules?.after(community);
     q("v060CommunityOpen").onclick=openCommunityModal;
 
-    const register=document.createElement("div");
+    const register=document.createElement("dialog");
     register.id="v060RegisterOverlay";
-    register.className="v060-overlay";
+    register.className="v060-modal";
+    register.setAttribute("aria-labelledby","v060RegTitle");
+    register.setAttribute("aria-describedby","v060RegIntro");
     register.hidden=true;
-    register.innerHTML=`<div class="v060-modal">
+    register.innerHTML=`
+      <div class="vg-eyebrow">LiMATO Player</div>
       <h2 id="v060RegTitle"></h2>
       <p id="v060RegIntro"></p>
-      <div class="v060-card"><p id="v060RegPrivacy"></p></div>
       <div class="v060-form">
-        <label><span id="v060EmailLabel"></span><input id="v060RegEmail" type="email" autocomplete="email" placeholder="ime@primer.si"></label>
-        <button id="v060SendCode" class="primary"></button>
-        <div id="v060OtpWrap" hidden>
-          <label><span id="v060OtpLabel"></span><input id="v060RegOtp" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="123456"></label>
-          <button id="v060VerifyCode" class="primary"></button>
+        <div id="v626Identity"></div>
+        <div id="v626Credentials">
+          <label><span id="v060EmailLabel"></span><input id="v060RegEmail" type="email" required autocomplete="email" placeholder="ime@primer.si"></label>
+          <button id="v060SendCode" class="primary" type="button" disabled></button>
+          <div id="v060OtpWrap" hidden>
+            <label><span id="v060OtpLabel"></span><input id="v060RegOtp" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="123456"></label>
+            <button id="v060VerifyCode" class="primary" type="button" disabled></button>
+          </div>
         </div>
+        <button id="v626Save" class="primary" type="button" hidden disabled></button>
       </div>
-      <p id="v060RegMsg" class="v060-msg"></p>
-      <div class="v060-actions"><button id="v060RegClose"></button></div>
-    </div>`;
+      <p id="v060RegMsg" class="v060-msg" role="status" aria-live="polite"></p>
+      <p id="v060RegPrivacy"></p>
+      <div class="v060-actions"><button type="button" id="v060RegClose"></button></div>`;
     document.body.appendChild(register);
+    q("v626Register").onclick=openRegisterModal;
     q("v060SendCode").onclick=requestCode;
     q("v060VerifyCode").onclick=verifyCode;
-    q("v060RegClose").onclick=()=>register.hidden=true;
+    q("v626Save").onclick=completeProfile;
+    q("v060RegClose").onclick=closeRegister;
+    register.addEventListener("cancel",e=>{e.preventDefault();closeRegister();});
+    register.addEventListener("keydown",e=>{
+      if(e.key!=="Enter"||e.target.tagName!=="INPUT"||e.isComposing)return;
+      e.preventDefault();
+      if(e.target.id==="name")q("arenaCountry").focus();
+      else if(e.target.id==="v060RegEmail")q("v060SendCode").click();
+      else if(e.target.id==="v060RegOtp")q("v060VerifyCode").click();
+    });
+    q("v060RegEmail").addEventListener("input",changeRegistration);
+    q("v060RegOtp").addEventListener("input",refreshRegistration);
+    q("arenaCountry").addEventListener("change",changeRegistration);
+    q("arenaCountry").addEventListener("change",refreshGate);
+    q("name").addEventListener("input",changeRegistration);
 
     const cm=document.createElement("div");
     cm.id="v060CommentOverlay";
@@ -419,7 +440,7 @@
   }
 
   function gateClick(e){
-    if(!window.LBCIdentity?.validate()){e.preventDefault();e.stopImmediatePropagation();return false;}
+    if(!accountReady()||!window.LBCIdentity?.validate()){e.preventDefault();e.stopImmediatePropagation();return false;}
     if(!validNick()){
       e.preventDefault();e.stopImmediatePropagation();
       toast(tx("nicknameNeed"),"warn");
@@ -433,62 +454,175 @@
     }
   }
 
+  // Distinguish an anonymous trial from an existing, incomplete LiMATO account.
+  const reg={busy:false,home:[],link:false};
+  const knownCountry=u=>window.LBCIdentity?.codes.includes(u?.user_metadata?.lbc_country_code);
+  const incomplete=()=>arena.permanent&&!knownCountry(arena.account);
+  const person=()=>({uid:arena.account?.id,nickname:nick(),countryCode:selectedCountry()});
+  const validPerson=()=>window.LBCIdentity?.validName(nick())&&window.LBCIdentity.hasSelection();
+  const missingText=()=>word("Za dokončanje vpisa in igranje izberi državo svojega državljanstva ter jo shrani.",
+                             "Choose and save your country to finish registration and play.");
+  function accountReady(){
+    if(!arena.accountLoaded){
+      toast(arena.accountError||word("Preverjam račun …","Checking your account…"));
+      return false;
+    }
+    if(incomplete()||needsRegistration()){
+      openRegisterModal();return false;
+    }
+    return !q("v060RegisterOverlay")?.open;
+  }
   function refreshGate(){
     ensureBaseline();
-    const h=q("v060NameHint");
+    const h=q("v060NameHint"),b=q("v626Register");
+    if(b){
+      b.hidden=!arena.accountLoaded||!!arena.accountError||!(incomplete()||needsRegistration());
+      b.textContent=incomplete()?word("Dopolni profil","Complete profile"):word("Ustvari račun","Create account");
+    }
     if(h){
-      if(arena.permanent){h.textContent=tx("registered");h.className="v060-nameHint ok";}
-      else{h.textContent=tx("trial",trialUsed());h.className="v060-nameHint "+(trialLeft()<=2?"warn":"");}
+      h.className="v060-nameHint";
+      if(arena.accountError){h.textContent=arena.accountError;h.classList.add("warn");}
+      else if(!arena.accountLoaded){h.textContent=word("Preverjam račun …","Checking your account…");}
+      else if(incomplete()){h.textContent=missingText();h.classList.add("warn");}
+      else if(arena.permanent){h.textContent=tx("registered");h.classList.add("ok");}
+      else if(needsRegistration()){
+        h.textContent=word("7/7 tekem • Za nadaljevanje se registriraj.","7/7 matches • Register to continue.");
+        h.classList.add("warn");
+      }else{
+        h.textContent=tx("trial",trialUsed());
+        if(!selectedCountry())h.textContent+=word(" • Izberi državo."," • Choose a country.");
+        if(trialLeft()<=2||!selectedCountry())h.classList.add("warn");
+      }
     }
-    if(q("playMode")?.value==="arena"){
-      q("start").hidden=true;
-    }
+    if(q("playMode")?.value==="arena")q("start").hidden=true;
   }
-
+  function regMessage(text="",kind=""){
+    q("v060RegMsg").textContent=text;
+    q("v060RegMsg").className="v060-msg "+kind;
+  }
+  function resetCode(){
+    q("v060OtpWrap").hidden=true;
+    q("v060RegOtp").value="";
+    arena.db?.resetEmailIdentity?.();
+  }
+  function changeRegistration(){
+    if(!q("v060RegisterOverlay")?.open||reg.busy)return;
+    const sent=!q("v060OtpWrap").hidden;
+    resetCode();
+    regMessage(sent?word("Podatki so se spremenili. Zahtevaj novo kodo.","Details changed. Request a new code."):"","warn");
+    refreshRegistration();
+  }
+  function refreshRegistration(){
+    const dialog=q("v060RegisterOverlay");
+    if(!dialog?.open)return;
+    const hasIdentity=!!validPerson();
+    const email=q("v060RegEmail");
+    const hasEmail=email.validity.valid && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.value.trim());
+    const canSend=!reg.busy && !reg.link && hasIdentity && hasEmail;
+    q("v060SendCode").disabled=!canSend;
+    q("v060VerifyCode").disabled=!canSend || q("v060OtpWrap").hidden || !/^\d{6}$/.test(q("v060RegOtp").value);
+    q("v626Save").disabled=reg.busy || !reg.link || !hasIdentity;
+    q("v060RegClose").disabled=reg.busy;
+    q("v060RegOtp").readOnly=email.readOnly=q("name").readOnly=reg.busy;
+    q("arenaCountry").disabled=reg.busy;
+    dialog.setAttribute("aria-busy",String(reg.busy));
+    q("v060SendCode").textContent=q("v060OtpWrap").hidden?tx("sendCode"):word("POŠLJI NOVO KODO","SEND NEW CODE");
+  }
   function openRegisterModal(){
+    const dialog=q("v060RegisterOverlay");
+    if(!dialog||dialog.open||!arena.accountLoaded||!arena.db||q("name").disabled||arena.active||
+       (!incomplete()&&!needsRegistration()))return;
+    reg.link=incomplete();
     translateV060();
-    q("v060RegisterOverlay").hidden=false;
-    q("v060RegMsg").textContent=tx("registerIntro");
-    q("v060RegMsg").className="v060-msg";
-    setTimeout(()=>q("v060RegEmail")?.focus(),80);
-  }
-
-  async function requestCode(){
-    const email=q("v060RegEmail").value.trim();
-    const msg=q("v060RegMsg");
-    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){
-      msg.textContent="Vpiši veljaven e-naslov.";msg.className="v060-msg bad";return;
+    q("v060RegTitle").textContent=reg.link?word("Dopolni svoj profil","Complete your profile"):word("Ustvari račun","Create your account");
+    q("v060RegIntro").textContent=reg.link?missingText():(needsRegistration()?tx("registerIntro")+" ":"")+word(
+      "Za nadaljevanje potrdi igralno ime, izberi državo svojega državljanstva in vpiši e-pošto.",
+      "To continue, confirm your nickname, choose your country of citizenship and enter your email.");
+    q("v060RegPrivacy").textContent=word("Izbrana zastava bo del tvojega profila. V Areni bodo soigralci videli tvoje igralno ime, zastavo in državo.",
+      "Your country is saved to your account. Other Arena players see your nickname, flag and country.")+(reg.link?"":" "+tx("privacy"));
+    q("v626Save").textContent=word("SHRANI IN NADALJUJ","SAVE AND CONTINUE");
+    q("v626Save").hidden=!reg.link;
+    q("v626Credentials").hidden=reg.link;
+    q("v060RegEmail").value="";
+    regMessage();resetCode();
+    // Move the existing controls into the dialog so the player only chooses once.
+    reg.home=[];
+    q("identityError").hidden=true;
+    for(const node of [q("name").closest("label"),q("identityCountry"),q("identityError")]){
+      const slot=document.createComment("player field");
+      node.before(slot);
+      reg.home.push([slot,node]);
+      q("v626Identity").appendChild(node);
     }
-    try{
-      q("v060SendCode").disabled=true;
-      await arena.db.requestEmailIdentity(email);
-      q("v060OtpWrap").hidden=false;
-      msg.textContent=tx("codeSent")+" "+tx("manualLink");
-      msg.className="v060-msg ok";
-      q("v060RegOtp").focus();
-    }catch(e){
-      msg.textContent=(e?.message||String(e))+" — "+tx("manualLink");
-      msg.className="v060-msg bad";
-    }finally{q("v060SendCode").disabled=false}
+    dialog.hidden=false;
+    dialog.showModal();
+    window.LBCIdentity.resetChoice();
+    refreshRegistration();
+    const first=!validNick()?"name":!validPerson()?"arenaCountry":reg.link?"v626Save":"v060RegEmail";
+    q(first).focus({preventScroll:true});
+    dialog.scrollTop=0;
   }
+  function closeRegister(){
+    const dialog=q("v060RegisterOverlay");
+    if(reg.busy||!dialog.open)return;
+    resetCode();
+    q("v060RegEmail").value="";
+    q("identityError").hidden=true;
+    for(const [slot,node] of reg.home)slot.replaceWith(node);
+    reg.home=[];
+    dialog.close();
+    dialog.hidden=true;
+    if(arena.permanent && knownCountry(arena.account))
+      window.LBCIdentity.restore(nick(),arena.account.user_metadata.lbc_country_code);
+    else window.LBCIdentity.resetChoice();
+    refreshGate();
+  }
+  async function submitRegistration(action){
+    if(reg.busy||!q("v060RegisterOverlay")?.open||!window.LBCIdentity?.validate())return;
+    if((action==="save")!==reg.link)return;
+    const who=person(), email=q("v060RegEmail").value.trim(), token=q("v060RegOtp").value;
+    refreshRegistration();
+    const button={send:"v060SendCode",verify:"v060VerifyCode",save:"v626Save"}[action];
+    if(!who.uid||q(button).disabled)return;
+    reg.busy=true;
+    if(action==="send")resetCode();
+    refreshRegistration();
+    regMessage(action==="send"?word("Pošiljam kodo …","Sending code…"):word("Preverjam podatke …","Checking details…"));
+    let complete=false;
+    try{
+      if(action==="send"){
+        const response=await arena.db.requestEmailIdentity(email,who);
+        if(response?.user?.is_anonymous!==false){
+          q("v060OtpWrap").hidden=false;
+          regMessage(tx("codeSent"),"ok");
+          q("v060RegOtp").focus();return;
+        }
+        arena.account=await arena.db.getUser();
+      }else if(action==="verify"){
+        arena.account=await arena.db.verifyEmailIdentity(email,token,who);
+      }else{
+        arena.account=await arena.db.savePlayerIdentity(who);
+      }
+      if(arena.account?.is_anonymous!==false || arena.account.id!==who.uid ||
+         arena.account.user_metadata?.lbc_country_code!==who.countryCode)
+        throw new Error(word("Shranjevanje ni potrjeno. Osveži igro.","Save not confirmed. Reload the page."));
+      arena.permanent=true;
+      complete=true;
+    }catch(e){
+      regMessage(e?.message||word("Poskusi znova.","Please try again."),"bad");
+    }finally{
+      reg.busy=false;
+      refreshRegistration();
+      if(complete){
+        closeRegister();
+        toast(action==="save"?word("Država je shranjena. Zdaj lahko igraš!","Country saved. You can play now!"):tx("verified"),"ok");
+      }
+    }
+  }
+  function requestCode(){return submitRegistration("send");}
+  function verifyCode(){return submitRegistration("verify");}
+  function completeProfile(){return submitRegistration("save");}
 
-  async function verifyCode(){
-    const email=q("v060RegEmail").value.trim();
-    const token=q("v060RegOtp").value.replace(/\D/g,"").slice(0,6);
-    const msg=q("v060RegMsg");
-    if(token.length!==6){msg.textContent="Koda mora imeti 6 številk.";msg.className="v060-msg bad";return}
-    try{
-      q("v060VerifyCode").disabled=true;
-      await arena.db.verifyEmailIdentity(email,token);
-      arena.permanent=await arena.db.isPermanent();
-      await arena.db.upsertProfile(nick(),rawCompleted());
-      msg.textContent=tx("verified");msg.className="v060-msg ok";
-      refreshGate();
-      setTimeout(()=>q("v060RegisterOverlay").hidden=true,1100);
-    }catch(e){
-      msg.textContent=e?.message||String(e);msg.className="v060-msg bad";
-    }finally{q("v060VerifyCode").disabled=false}
-  }
 
   function openCommunityModal(){
     translateV060();
@@ -551,7 +685,7 @@
   }
 
   async function startQueue(){
-    if(!window.LBCIdentity?.validate())return;
+    if(!accountReady()||!window.LBCIdentity?.validate())return;
     if(!validNick()){toast(tx("nicknameNeed"),"warn");q("name").focus();return}
     if(needsRegistration()){openRegisterModal();return}
     if(!arena.db?.configured){setArenaStatus("Najprej dokončaj Supabase nastavitev za v0.6.0.","bad");return}
@@ -586,7 +720,7 @@
       if(flow!==arena.flow)return;
       arena.active=false;lockArena(false);q("arenaCancel").hidden=true;
       console.error(e);setArenaStatus((e?.message||tx("arenaError")),"bad");
-      q("arenaFind").disabled=false;q("arenaCountry").disabled=false;
+      q("arenaFind").disabled=false;q("arenaCountry").disabled=arena.permanent&&knownCountry(arena.account);
     }
   }
 
@@ -618,7 +752,7 @@
     try{await arena.db?.cancelQueue()}catch(e){}
     arena.active=false;lockArena(false);
     await stopArenaTimers(false);
-    q("arenaFind").disabled=false;q("arenaCancel").hidden=true;q("arenaCountry").disabled=false;
+    q("arenaFind").disabled=false;q("arenaCancel").hidden=true;q("arenaCountry").disabled=arena.permanent&&knownCountry(arena.account);
     setArenaStatus("");
   }
 
@@ -664,7 +798,7 @@
     try{
       const data=await arena.db.getMatch(id);
       if(arena.matchId!==id)return;
-      const m=data.match,previous=currentKey(),wasPlaying=arena.match?.status==="playing";
+      const m=data.match,previous=currentKey();
       if(Number.isFinite(data.offset))arena.serverOffset=data.offset;
       arena.match=m;arena.players=sortedPlayers(data.players,m);
       arena.states=data.states;arena.userId=data.userId;
@@ -699,7 +833,9 @@
         lockArena(false);q("arenaCountry").disabled=true;q("name").disabled=true;
         q("arenaTimer").textContent="00:00";q("arenaTurnName").textContent="–";
         q("arenaWatch").hidden=true;disableCoreForSpectator();
-        renderFinal();if(check.ok&&wasPlaying)syncProfileCount();
+        renderFinal();
+        if(check.ok && arena.user.status!=="abandoned" && completedRounds(arena.user,m.rounds))
+          completedMatch("arena",id);
         return;
       }
       lockArena(true);
@@ -1159,7 +1295,7 @@
               score:Number(s.results[before])};
             submitTurnFromCore();
           }
-          setTimeout(()=>{refreshGate();syncProfileCount()},150);
+          // A round is not a completed match. Count only the final result.
           return r;
         };
       }
@@ -1171,9 +1307,35 @@
     }catch(e){console.warn("LiMATO v0.6 hooks:",e)}
   }
 
+  // Only a completed match consumes a guest choice. The result screen in the
+  // Arena retains the flag until the player closes it or changes mode.
+  const countedResults=new WeakSet();
+  let lastArenaId=null;
+  function completedMatch(mode,id=null){
+    if(mode==="arena"){
+      if(!id||id!==arena.matchId||id===lastArenaId||arena.match?.status!=="finished")return;
+      lastArenaId=id;
+    }else{
+      if(arena.active||s.active||s.results.length!==s.rounds||countedResults.has(s.results))return;
+      countedResults.add(s.results);
+    }
+    const before=rawCompleted();
+    const scores=mode==="arena"?arena.user.round_scores:s.results;
+    onlineHook("matchFinished",{total:scores.reduce((a,b)=>a+b,0),box:s.max,rounds:s.rounds});
+    // The existing backend normally increments the browser counter synchronously.
+    if(rawCompleted()===before)localStorage.setItem("lbc-completed-games",String(before+1));
+    void syncProfileCount();
+    if(mode!=="arena")readyForNext();
+  }
+  function readyForNext(){
+    window.LBCIdentity.resetChoice();
+    refreshGate();
+    if(needsRegistration())openRegisterModal();
+  }
+
   async function syncProfileCount(){
     refreshGate();
-    try{ if(arena.db && validNick()) await arena.db.upsertProfile(nick(),rawCompleted()); }catch(e){}
+    try{ if(arena.accountLoaded && !incomplete() && validPerson()) await arena.db.upsertProfile(nick(),rawCompleted(),selectedCountry()); }catch(e){}
   }
 
   async function loadCommunity(){
@@ -1199,9 +1361,10 @@
     const channel=arena.channel;
     arena.channel=null;arena.matchId=null;arena.match=null;arena.players=[];arena.states=[];
     arena.myTurn=false;arena.active=false;arena.currentTurnKey=null;arena.submittedTurnKey=null;arena.aiTurnKey=null;arena.aiBusy=false;
-    q("arenaMatch").hidden=true;q("arenaWatch").hidden=true;q("arenaFinal").hidden=true;q("arenaCountry").disabled=false;q("arenaFind").disabled=false;q("arenaCancel").hidden=true;
+    q("arenaMatch").hidden=true;q("arenaWatch").hidden=true;q("arenaFinal").hidden=true;q("arenaCountry").disabled=arena.permanent&&knownCountry(arena.account);q("arenaFind").disabled=false;q("arenaCancel").hidden=true;
     ["name","mode","rounds","persona","playMode"].forEach(id=>{const el=q(id);if(el)el.disabled=false});
     q("arenaCancel").textContent=tx("cancel");
+    readyForNext();
     if(channel)await arena.db?.unsubscribe(channel);
   }
 
@@ -1229,7 +1392,7 @@
     if(q("v060CommunityTitle")){
       q("v060CommunityTitle").textContent=tx("community");q("v060CommunitySub").textContent=tx("communitySub");q("v060CommunityOpen").textContent=tx("addComment");
     }
-    if(q("v060RegTitle")){
+    if(q("v060RegTitle")&&!q("v060RegisterOverlay").open){
       q("v060RegTitle").textContent=tx("registerTitle");q("v060RegIntro").textContent=tx("registerIntro");q("v060RegPrivacy").textContent=tx("privacy");
       q("v060EmailLabel").textContent=tx("email");q("v060SendCode").textContent=tx("sendCode");q("v060OtpLabel").textContent=tx("otp");
       q("v060VerifyCode").textContent=tx("verify");q("v060RegClose").textContent=tx("close");
@@ -1247,17 +1410,37 @@
     mount();
     refreshConsentText();
     arena.db=await waitForDb();
-    if(!arena.db){
-      setArenaStatus("Supabase Arena modul se ni naložil.","bad");
-      return;
-    }
     try{
-      arena.user=await arena.db.getUser();
-      arena.permanent=await arena.db.isPermanent();
-      await syncProfileCount();
-      await loadCommunity();
-    }catch(e){console.warn("LiMATO Arena auth:",e)}
-    translateV060();
+      if(!arena.db?.configured)throw new Error("Missing Arena configuration");
+      const user=await arena.db.getUser();
+      if(!user?.id||typeof user.is_anonymous!=="boolean")throw new Error("Missing player session");
+      arena.account=user;
+      arena.permanent=!user.is_anonymous;
+      if(arena.permanent){
+        let accountName=user.user_metadata?.lbc_nickname||"";
+        if(!window.LBCIdentity.validName(accountName)){
+          try{accountName=await arena.db.savedNickname(user.id);}catch{}
+        }
+        const original=nick();
+        const restored=window.LBCIdentity.validName(accountName)?accountName:original;
+        window.LBCIdentity.restore(restored,knownCountry(user)?user.user_metadata.lbc_country_code:"");
+      }else window.LBCIdentity.resetChoice();
+      arena.accountLoaded=true;
+      refreshGate();
+      if(!q("name").disabled)q("start").disabled=false;
+      if(incomplete()||needsRegistration())openRegisterModal();
+      window.addEventListener("storage",e=>{
+        if(e.key!=="lbc-completed-games"||arena.permanent)return;
+        refreshGate();
+        if(needsRegistration()&&!arena.active&&!q("name").disabled)openRegisterModal();
+      });
+      void loadCommunity();
+    }catch(e){
+      arena.accountError=word("Računa ni bilo mogoče preveriti. Preveri povezavo in osveži stran.",
+        "Account check failed. Check your connection and reload.");
+      refreshGate();
+      setArenaStatus(arena.accountError,"bad");
+    }
 
     q("lang")?.addEventListener("change",()=>{setTimeout(()=>{translateV060();loadCommunity();if(arena.match){renderArena();renderFinal();}},0)});
 
@@ -1271,5 +1454,5 @@
   }
 
   window.addEventListener("load",boot,{once:true});
-  window.LBCArenaV060={version:V,arena,openRegister:openRegisterModal,openCommunity:openCommunityModal};
+  window.LBCArenaV060={version:V,arena,accountReady,completedMatch,openRegister:openRegisterModal,openCommunity:openCommunityModal};
 })();

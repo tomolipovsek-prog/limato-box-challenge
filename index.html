@@ -13,12 +13,12 @@
   <meta property="og:description" content="Številke. Logika. Strategija. Kanček sreče. LiMATO Arena je odprta.">
   <meta property="og:image" content="https://tomolipovsek-prog.github.io/limato-box-challenge/app-icon.png">
   <meta property="og:url" content="https://tomolipovsek-prog.github.io/limato-box-challenge/">
-  <title>LiMATO Box Challenge v0.6.25</title>
+  <title>LiMATO Box Challenge v0.6.27</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon-192.png">
   <link rel="apple-touch-icon" href="icon-192.png">
   <link rel="stylesheet" href="style.css?v=063">
-  <link rel="stylesheet" href="arena-v060.css?v=0625">
+  <link rel="stylesheet" href="arena-v060.css?v=0627">
 
 <style id="v062-mobile-help-fix">
 /* LiMATO Box Challenge v0.6.2 — mobile ? visibility fix */
@@ -56,7 +56,7 @@
 @media(max-width:650px){.aiChallengeGrid,.aiScoreRows{grid-template-columns:1fr}.aiChallengeBox{margin:10px 0}}
 </style>
 
-<link rel="stylesheet" href="vega.css?v=0625">
+<link rel="stylesheet" href="vega.css?v=0627">
 </head>
 <body>
 <main class="app">
@@ -65,7 +65,8 @@
       <div class="brandWrap">
         <div class="vg-eyebrow" id="salon">Salon Jurija Vege</div>
         <h1><span>LiMATO</span> Box Challenge</h1>
-        <p>Arena Beta v0.6.25</p>
+        <p>Arena Beta v0.6.27</p>
+        <button type="button" id="v626Register" hidden>Ustvari račun</button>
       </div>
     </header>
     <section class="setup">
@@ -76,9 +77,9 @@
       </label>
       <label class="vg-name"><span data-t="name">Igralno ime</span><input id="name" required minlength="2" aria-describedby="identityError" value="" maxlength="24" autocomplete="nickname"></label>
       <label id="identityCountry" for="arenaCountry">
-        <span id="arenaCountryLabel">Narodnost</span>
+        <span id="arenaCountryLabel">Država</span>
         <span class="vg-choice">
-          <select id="arenaCountry" aria-labelledby="arenaCountryLabel" aria-describedby="identityError" required><option value="" disabled selected>Izberi državo</option></select>
+          <select id="arenaCountry" autocomplete="off" aria-labelledby="arenaCountryLabel" aria-describedby="identityError" required><option value="" disabled selected>Izberi državo</option></select>
           <span class="vg-chosen" aria-hidden="true" hidden><span id="vgFlag" class="v0622-flag"></span><span id="vgCountryName"></span></span>
         </span>
       </label>
@@ -154,14 +155,14 @@
     </div>
   </div>
 </main>
-<script src="script.js?v=0625"></script>
-<script src="vega.js?v=0625"></script>
+<script src="script.js?v=0627"></script>
+<script src="vega.js?v=0627"></script>
 <script src="supabase-config.js?v=063"></script>
 <script type="module" src="backend.js?v=0617"></script>
-<script type="module" src="arena-db-v060.js?v=0625"></script>
-<script src="arena-v060.js?v=0625"></script>
-<script src="arena-v061-patch.js?v=0625"></script>
+<script type="module" src="arena-db-v060.js?v=0627"></script>
+<script src="arena-v060.js?v=0627"></script>
+<script src="arena-v061-patch.js?v=0627"></script>
 <script src="arena-v062-patch.js?v=0617"></script>
-<script src="arena-v063-ai-challenge.js?v=0625"></script>
+<script src="arena-v063-ai-challenge.js?v=0627"></script>
 </body>
 </html>

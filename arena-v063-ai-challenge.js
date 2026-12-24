@@ -1,4 +1,4 @@
-/* LiMATO Box Challenge v0.6.25 — AI Challenge
+/* LiMATO Box Challenge v0.6.27 — AI Challenge
    Additive patch: keeps Solo / Invite / Arena / Hard Mode intact.
    AI opponent uses the same Box, rounds, dice-change penalties and scoring rules.
 */
@@ -427,7 +427,7 @@ async function runAIForHumanRound(roundIndex){
 }
 
 function finalVerdict(){
-  if(!ai.enabled || s.results.length!==s.rounds || ai.results.filter(v=>v!==undefined).length!==s.rounds) return;
+  if(!ai.started || !ai.enabled || s.results.length!==s.rounds || ai.results.filter(v=>v!==undefined).length!==s.rounds) return;
   stopTurnTimer();
   const h=s.results.reduce((a,b)=>a+b,0),a=ai.results.reduce((x,y)=>x+y,0);
   const human=$("name")?.value.trim()||"Igralec";
@@ -438,6 +438,7 @@ function finalVerdict(){
   ai.started=false;
   lockSetup(false);
   $("new").disabled=false;
+  window.LBCArenaV060.completedMatch("ai");
 }
 function resetAI(){
   stopTurnTimer();
@@ -640,7 +641,7 @@ function bootAIChallenge(){
         $("name").addEventListener("change",syncHumanName);
         syncHumanName();
       }
-      console.info("LiMATO Box Challenge v0.6.25 AI Challenge mounted");
+      console.info("LiMATO Box Challenge v0.6.27 AI Challenge mounted");
     }else if(tries>=100){
       clearInterval(timer);
       console.warn("LiMATO AI Challenge: #playMode was not created in time.");
@@ -648,5 +649,5 @@ function bootAIChallenge(){
   },100);
 }
 bootAIChallenge();
-console.info("LiMATO Box Challenge v0.6.25 AI Challenge loaded");
+console.info("LiMATO Box Challenge v0.6.27 AI Challenge loaded");
 })();
