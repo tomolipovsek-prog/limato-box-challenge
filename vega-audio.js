@@ -1,4 +1,4 @@
-/* LiMATO v0.6.29 · audio is optional. No game action waits for a fetch or playback. */
+/* LiMATO v0.6.30 · audio is optional. No game action waits for a fetch or playback. */
 (()=>{
   "use strict";
   const get=id=>document.getElementById(id);
@@ -22,7 +22,7 @@
     try{const saved=localStorage.getItem(pref);if(saved!==null)on=saved==="1"}catch{}
     return {pref,on,button:get(button),file,buffer:null,loading:null};
   }
-  const music=channel("music","vgMusic","vega-zvoncki.mp3?v=0629",false);
+  const music=channel("music","vgMusic","vega-zvoncki.mp3?v=0630",false);
   const dice=channel("dice","vgRollFx","vega-kocke.mp3?v=0629",true);
   let ctx, loop, effect, serial=0, away=false, primed=false;
   const visible=()=>!document.hidden&&!away;

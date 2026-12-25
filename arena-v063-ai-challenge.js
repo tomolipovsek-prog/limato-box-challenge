@@ -1,4 +1,4 @@
-/* LiMATO Box Challenge v0.6.29 — AI Challenge
+/* LiMATO Box Challenge v0.6.30 — AI Challenge
    Additive patch: keeps Solo / Invite / Arena / Hard Mode intact.
    AI opponent uses the same Box, rounds, dice-change penalties and scoring rules.
 */
@@ -6,20 +6,12 @@
 "use strict";
 const $=id=>document.getElementById(id);
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-// A single budget includes the 900 ms die animation. Larger boxes take
-// more throws, so their per-throw pace only needs a small adjustment.
-function aiPaceScale(max=Number(s?.max)||9){
-  return ({9:1,12:1.04,15:1.08,18:1.12})[Number(max)] || 1;
-}
-function aiThrowBudgetMs(max=Number(s?.max)||9){
-  return Math.round((1800+Math.random()*1800)*aiPaceScale(max)*ai.matchTempo);
-}
 async function aiPause(ms){ await sleep(Math.max(80,Math.round(ms))); }
 
 const TURN_SECONDS={9:40,12:45,15:50,18:60};
 const ai={
   enabled:false, started:false, level:"challenger", results:[], roundLogs:[], running:false,
-  turnTimer:null, turnEndsAt:0, turnOwner:null, starter:"human", generation:0, orderFirst:"human", orderWaiting:false, orderHuman:null, orderAI:null, matchTempo:1.12, lastHumanResultsSeen:0
+  turnTimer:null, turnEndsAt:0, turnOwner:null, starter:"human", generation:0, orderFirst:"human", orderWaiting:false, orderHuman:null, orderAI:null, style:null, lastHumanResultsSeen:0
 };
 
 function turnSeconds(){
@@ -285,8 +277,55 @@ function openingValue(left,d){
   for(let t=d;t<=6*d;t++)if(sums&(1<<t))gain+=chance[d][t]*t;
   return gain+left.length*.32-risk*.003;
 }
-function chooseMove(open,target,level,plan,d,changes){
-  const opts=subsets(open,target);
+// A profile belongs to a seat for the entire match, not to its skill level.
+// Rank spans 0 (quick) to 1 (deliberate). Warm-up, follow-through and the
+// tendency to stop and reconsider vary independently between opponents.
+function playingStyle(rank){
+  return {
+    pace:.73+.55*rank+Math.random()*.05,
+    follow:.70+.68*Math.random(),
+    rethink:.09+.19*Math.random(),
+    spread:.34+.29*Math.random()
+  };
+}
+function roundRhythm(style,max){
+  const pace=style.pace*(.92+Math.random()*.16);
+  const boxScale=({9:1,12:.96,15:.9,18:.87})[max]||1;
+  let flow=0,previous=0,justPaused=false;
+  const start=Math.round(580+pace*(400+Math.random()*1240));
+  function step(m,seconds){
+    // Use only visible information from this roll, never later throws or the score.
+    const extra=Math.max(0,(m.move?.length||1)-1);
+    const branch=Math.min(1,Math.log2(Math.max(1,m.options))/2.7);
+    const effort=Math.min(1,branch*.7+extra*.23+(m.switchPenalty ? .19:0));
+    const easy=m.move&&m.options===1&&!extra&&!m.switchPenalty;
+    const urgency=Math.max(.38,Math.min(1,(seconds-1)/(6+1.9*m.openBefore.length)));
+    const seed=Math.random()*2-1;
+    flow=.41*flow+.59*seed;
+    const rethink=!justPaused&&m.move&&!easy&&Math.random()<style.rethink*(.55+effort);
+    justPaused=!!rethink;
+    const linger=rethink?880+Math.random()*1480:0;
+    const reaction=!m.move?700:easy?580:870+1270*effort;
+    const thinking=(reaction*(1+style.spread*(.6*seed+.4*flow))+130+Math.random()*510+linger);
+    const follow=(m.move?410+Math.random()*970:490+Math.random()*530)*style.follow;
+    // Keep the 900 ms die animation and a readable board even on a quick play.
+    const factor=.85*pace*urgency*boxScale;
+    const after=Math.max(480,Math.min(1900,Math.round(230+factor*follow)));
+    let before=900+Math.round(Math.max(390,Math.min(4850,thinking*factor)));
+    // A quick run or second look breaks up near-identical consecutive beats.
+    if(previous&&Math.abs(before+after-previous)<380&&urgency>.8){
+      before+=(seed>0||before<2060)?520+Math.round(Math.random()*460):-460;
+    }
+    before=Math.min(before,7200-after);
+    previous=before+after;
+    return {before,after};
+  }
+  return {start,step};
+}
+
+// Occasionally prefer a plausible but less valuable combination. There is
+// no re-roll, no change to valid sums, and no adjustment to match standings.
+function chooseMove(opts,open,level,plan,d,changes,attention){
   if(!opts.length)return null;
   if(opts.length===1)return opts[0];
   if(level==="beginner")return opts[Math.floor(Math.random()*opts.length)];
@@ -295,8 +334,22 @@ function chooseMove(open,target,level,plan,d,changes){
     return {c,value:plan?plan.value(left,d,changes):openingValue(left,d)};
   }).sort((a,b)=>b.value-a.value);
   const easier=level==="club", expert=level==="master";
-  const tolerance=expert ? .00001 : easier ? 3.5 : 1.75;
-  if(Math.random()<(expert ? .5 : easier ? .36 : .18)){
+  // A single oversight per round at most. Wait for a genuine choice on a
+  // solved board, avoid catastrophic moves and prefer a simple alternative.
+  if(plan&&!attention.slipped&&Math.random()<attention.chance){
+    const limit=expert?3.5:easier?6.5:5;
+    const alternatives=ranked.slice(1).filter(x=>{
+      const loss=ranked[0].value-x.value;
+      return loss>=.7&&loss<=limit;
+    }).sort((a,b)=>a.c.length-b.c.length || b.value-a.value);
+    if(alternatives.length){
+      attention.slipped=true;
+      return alternatives[Math.floor(Math.random()*Math.min(3,alternatives.length))].c;
+    }
+  }
+  // Other variations are near-equivalent; no continuing cascade of blunders.
+  const tolerance=plan?(expert ? 0.08:easier ? 0.65:.35):.65;
+  if(Math.random()<(expert ? 0.12:easier ? 0.33:.22)){
     const near=ranked.slice(1,4).filter(x=>ranked[0].value-x.value<=tolerance);
     if(near.length)return near[Math.floor(Math.random()*near.length)].c;
   }
@@ -306,6 +359,7 @@ function chooseMove(open,target,level,plan,d,changes){
 async function playAIRound(max,level){
   let open=Array.from({length:max},(_,i)=>i+1),penalty=0,switches=0;
   let dice=defaultDiceFor(max),throws=0,moves=[],plan=null;
+  const attention={slipped:false,chance:level==="master" ? .065:level==="club" ? .23:.135};
   while(open.length&&throws<max){
     // Cache the whole Classic and Extended table. Larger boxes transition
     // to the exact solver once only ten tiles remain (at most 1024 states).
@@ -321,17 +375,19 @@ async function playAIRound(max,level){
     }
     const vals=Array.from({length:dice},()=>1+Math.floor(Math.random()*6));
     const target=vals.reduce((a,b)=>a+b,0); throws++;
-    const move=chooseMove(open,target,level,plan,dice,switches);
-    moves.push({vals,target,move:move?move.slice():null,dice,switchPenalty,openBefore:open.slice()});
+    const opts=subsets(open,target);
+    const move=chooseMove(opts,open,level,plan,dice,switches,attention);
+    moves.push({vals,target,options:opts.length,move:move?move.slice():null,dice,switchPenalty,openBefore:open.slice()});
     if(!move)break;
     open=open.filter(n=>!move.includes(n));
   }
-  return {score:open.reduce((a,b)=>a+b,0)+penalty,penalty,throws,open,moves};
+  return {score:open.reduce((a,b)=>a+b,0)+penalty,penalty,throws,open,moves,slipped:attention.slipped};
 }
 
 // The public entry point supplies Arena seats only. The optional beginner
 // in the local duel calls playAIRound directly and stays beginner-friendly.
 window.LiMATOAIEngine=window.LiMATOAIEngine||{};
+Object.assign(window.LiMATOAIEngine,{playingStyle,roundRhythm});
 window.LiMATOAIEngine.playRound=(max,level="challenger")=>playAIRound(Number(max)||9,level==="beginner"?"club":level);
 
 function levelName(){return ai.level==="beginner"?"🟢 Začetnik":ai.level==="master"?"🔴 Mojster":"🟡 Izzivalec"}
@@ -405,19 +461,24 @@ async function showAIRound(roundIndex,r){
   live.hidden=false;
   setLiveBase(`🤖 <b>LiMATO AI — runda ${roundIndex+1}</b><br>🎲 Na potezi je LiMATO AI`);
   if($("ai")) $("ai").textContent="🤖 LiMATO AI je na potezi…";
-  await aiPause(250*aiPaceScale());
+  const rhythm=roundRhythm(ai.style||playingStyle(.5),Number(s.max));
+  await aiPause(rhythm.start);
 
   for(let i=0;i<r.moves.length;i++){
     if(turnExpired("ai")) break;
     const m=r.moves[i];
-    const budget=aiThrowBudgetMs()-900;
-    const prep=budget*.19, think=budget*.42, closeTime=budget*.24, tail=budget*.15;
+    const timing=rhythm.step(m,(ai.turnEndsAt-Date.now())/1000);
+    const decision=timing.before-900;
+    const prep=120+Math.random()*150;
+    const closeTime=Math.max(160,decision*(.18+Math.random()*.27));
+    const think=m.move?decision-closeTime:decision;
+    const tail=timing.after-prep;
 
     if(m.switchPenalty){
       actualPenalty+=m.switchPenalty;
       setLiveBase(`🤖 <b>LiMATO AI — runda ${roundIndex+1}</b><br>🔄 Zamenja število kock na <b>${m.dice}</b> &nbsp; (+${m.switchPenalty} pribitka)`);
       $("diceCount").textContent=m.dice; $("penalty").textContent=actualPenalty;
-      await aiPause(440*aiPaceScale()); if(turnExpired("ai")) break;
+      await aiPause(250+Math.random()*360); if(turnExpired("ai")) break;
     }
 
     renderAITiles(actualOpen); $("target").textContent="–"; $("selected").textContent="0";
@@ -447,7 +508,7 @@ async function showAIRound(roundIndex,r){
       await aiPause(tail);
     }else{
       setLiveBase(`${live.dataset.base||live.innerHTML}<br>⛔ Ni veljavne kombinacije. Runda je končana.`);
-      await aiPause(Math.min(500*aiPaceScale(),tail+closeTime));
+      await aiPause(timing.after);
       break;
     }
   }
@@ -509,7 +570,7 @@ function finalVerdict(){
 function resetAI(){
   stopTurnTimer();
   syncMode(); ai.results=[]; ai.roundLogs=[]; ai.running=false; ai.starter="human";
-  ai.matchTempo=.98+Math.random()*.28;
+  ai.style=ai.enabled?playingStyle(.15+.7*Math.random()):null;
   ai.lastHumanResultsSeen=0; aiAutoAdvancePending=false;
   if($("aiStartRoll")){$("aiStartRoll").hidden=true;$("aiStartRoll").innerHTML="";}
   if($("aiVerdict"))$("aiVerdict").textContent="";
@@ -707,7 +768,7 @@ function bootAIChallenge(){
         $("name").addEventListener("change",syncHumanName);
         syncHumanName();
       }
-      console.info("LiMATO Box Challenge v0.6.29 AI Challenge mounted");
+      console.info("LiMATO Box Challenge v0.6.30 AI Challenge mounted");
     }else if(tries>=100){
       clearInterval(timer);
       console.warn("LiMATO AI Challenge: #playMode was not created in time.");
@@ -715,5 +776,5 @@ function bootAIChallenge(){
   },100);
 }
 bootAIChallenge();
-console.info("LiMATO Box Challenge v0.6.29 AI Challenge loaded");
+console.info("LiMATO Box Challenge v0.6.30 AI Challenge loaded");
 })();

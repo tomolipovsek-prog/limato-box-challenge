@@ -3,7 +3,7 @@
 (function(){
   "use strict";
 
-  const V="0.6.29";
+  const V="0.6.30";
   const TRIAL_LIMIT=7;
   const TIME_BY_BOX={9:40,12:45,15:50,18:60};
   const LS={
@@ -88,16 +88,83 @@
     return ordered.map(p=>({p,eligible:complete(p),rank:complete(p)?ordered.findIndex(v=>complete(v)&&scoreOf(v)===scoreOf(p))+1:null}));
   }
   function aiLeader(){return arena.players.filter(p=>!p.is_ai&&p.status!=="abandoned"&&!p.left_at).sort((a,b)=>a.seat-b.seat)[0];}
-  // Randomly assign distinct, persistent thinking speeds for this match.
+  // Arena display names only. Every viewer uses the same match and seat, even
+  // after a reload or a change of turn leader. Keep the AI badge and identity.
+  const labelArenaBots=(()=>{
+    const words=s=>s.split(" ");
+    const local={
+      SE:words("Alva Arvid Astrid Ebba Edda Elin Ellen Elsa Emil Erik Ester Freja Gustav Hanna Hugo Ida Ingrid Iris Isak Jens Klara Linus Lovisa Lukas Malin Nils Nora Oskar Rasmus Saga Signe Siri Stina Sven Tilda Viggo"),
+      ES:words("Alba Alex Alicia Alma Alvaro Ana Ander Andres Berta Bruno Carla Carmen Dani Diego Elena Enrique Eva Gabi Hugo Ines Isabel Javier Joel Julia Leo Lucia Luis Mateo Nico Noa Pablo Paco Pilar Raul Rosa Silvia Tomas Vera"),
+      FR:words("Adele Alban Alice Aline Axel Belle Camille Celia Chloe Clara Denis Elise Emile Enzo Fabien Felix Ines Jade Jules Lea Leon Louis Louise Luc Manon Marc Maxime Noemie Paul Remi Rose Simon Theo Victor Yvan Zoe"),
+      FI:words("Aapo Aino Aki Aleksi Anni Eero Eetu Eila Elias Elina Emmi Heikki Ilari Jari Jenna Joni Kaisa Lauri Lumi Mari Matias Mika Minna Niko Noora Olli Onni Otto Pekka Ronja Saara Sanni Satu Teemu Tomi Vilma"),
+      HR:words("Ana Ante Borna Bruno Dino Dora Elena Eva Filip Fran Hrvoje Igor Ivan Iva Jana Josip Karla Leo Lovro Lucija Luka Maja Marin Marta Mate Mia Nika Nina Petra Roko Sara Sven Tin Toma Vedran Zora"),
+      DE:words("Amelie Anna Anton Ben Carl Ella Emil Emma Felix Finn Frieda Greta Hanna Jan Jule Julia Lara Leni Leon Lina Lotte Luca Lukas Max Mia Mila Moritz Nele Noah Paul Pia Simon Theo Tim Tom Vera"),
+      AT:words("Anna Ben David Elias Ella Emma Fabian Felix Florian Hanna Ida Jakob Jonas Julia Lara Lena Leon Lisa Lukas Marie Max Mia Nora Paul Sophie Tobias"),
+      IT:words("Aldo Alice Andrea Arianna Bianca Chiara Dario Elena Elisa Enzo Fabio Gemma Giada Giulia Irene Laura Luca Marco Matteo Nina Paolo Piero Sara Sofia Viola"),
+      PL:words("Adam Alicja Ania Bartek Dorota Ewa Filip Hanna Igor Jan Julia Kamil Kasia Kuba Lena Marek Marta Ola Patryk Piotr Pola Tomek Zosia Zuzia"),
+      SI:words("Ajda Anja Blaž Bor Eva Filip Gal Jaka Jan Katja Lara Lea Luka Maj Maja Miha Nejc Nika Nina Rok Sara Tadej Tjaša Vid Vita Zala Žiga")
+    };
+    const stems=words("Amber Alpine Arrow Ash Atlas Autumn Azure Blue Brass Breeze Cedar Cloud Cobalt Coral Copper Crimson Dusk Echo Ember Finch Frost Gold Harbor Hazel Indigo Ivory Jade Lake Lilac Lunar Maple Meadow Mint Mist Moon Moss Nova Olive Onyx Orbit Pearl Pine Polar River Ruby Sage Silk Silver Solar Star Stone Storm Swift Terra Tide Topaz Velvet Violet Willow Wind Winter Zephyr");
+    const tails=words("Ace Bay Beam Bee Bell Bird Bloom Bolt Brook Cat Charm Coast Comet Cove Crow Dawn Deer Dice Drift Drop Dune Dust Elm Fern Field Fire Fox Gale Gem Glow Hawk Hill Ice Jazz Key Kite Lake Leaf Light Lynx Mist Moon Muse Oak Owl Peak Pine Plum Pond Pulse Rain Ray Reef Rise Rock Rose Rune Sky Snow Spark Star Stone Sun Swan Swift Tide Trail Tree Vale Wave Wing Wolf Wren");
+    const retired=new Set(words("mia77 nordicfox lukaq nina88 maxbox kira21 leox tara9 janpro sofiq"));
+    const letters="ABCDEFGHJKLMNPRSTVWZ";
+    const key=s=>String(s??"").normalize("NFKC").trim().toLowerCase();
+    // Deterministic cosmetic variation. Never consume a dice roll.
+    function stream(seed){
+      let h=2166136261;
+      for(let i=0;i<seed.length;i++)h=Math.imul(h^seed.charCodeAt(i),16777619);
+      return n=>{
+        h=(h+0x9e3779b9)|0;
+        let x=Math.imul(h^(h>>>16),0x21f0aaad);
+        x=Math.imul(x^(x>>>15),0x735a2d97);
+        return Math.floor((((x^(x>>>15))>>>0)/4294967296)*n);
+      };
+    }
+    return function labelArenaBots(players,matchId){
+      const bots=players.filter(p=>p.is_ai).sort((a,b)=>a.seat-b.seat);
+      if(!bots.length)return players.slice();
+      const names=new Map(),used=new Set(players.filter(p=>!p.is_ai).map(p=>key(p.nickname)));
+      const roots=new Set();
+      for(const p of bots){
+        const next=stream(String(matchId).toLowerCase()+"|"+p.seat);
+        const pick=list=>list[next(list.length)];
+        const pool=local[String(p.country_code||"").toUpperCase()]||stems;
+        let name,root;
+        for(let i=0;i<32;i++){
+          root=pick(next(5)<3?pool:stems);
+          if(roots.has(key(root)))continue;
+          const tail=pick(tails);
+          if(root===tail)continue;
+          const number=String(10+next(90)),letter=pick(letters);
+          const format=next(10);
+          const tag=format<3?tail:format===3?"_"+tail:format===4?tail+(1+next(9)):
+            format===5?number:format===6?"_"+number:format===7?letter+number:
+            format===8?"."+letter+(1+next(9)):String(100+next(900));
+          const candidate=(next(5)===0?root.toLowerCase():root)+tag;
+          if(candidate.length<=14&&!retired.has(key(candidate))&&!used.has(key(candidate))){name=candidate;break;}
+        }
+        if(!name){
+          let i=1;
+          do{name="Vega"+i++;}while(used.has(key(name)));
+        }
+        used.add(key(name));roots.add(key(root));names.set(p.seat,name);
+      }
+      return players.map(p=>p.is_ai?{...p,nickname:names.get(p.seat)}:p);
+    };
+  })();
+  // Distinct speed bands per table; the same bot keeps its style across rounds.
   function tempoFor(bot){
     if(!arena.tempos.has(bot.owner_id)){
       const bots=arena.players.filter(p=>p.is_ai).sort((a,b)=>a.seat-b.seat);
-      const n=bots.length;
-      const speeds=Array.from({length:n},(_,i)=>n===1?0.86+Math.random()*0.30:0.80+0.38*i/(n-1)+Math.random()*0.04);
-      for(let i=speeds.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[speeds[i],speeds[j]]=[speeds[j],speeds[i]];}
-      bots.forEach((p,i)=>{if(!arena.tempos.has(p.owner_id))arena.tempos.set(p.owner_id,speeds[i]);});
+      for(let i=bots.length-1;i>0;i--){
+        const j=Math.floor(Math.random()*(i+1));[bots[i],bots[j]]=[bots[j],bots[i]];
+      }
+      bots.forEach((p,i)=>{
+        const rank=bots.length===1 ? .18+.67*Math.random():i/(bots.length-1);
+        arena.tempos.set(p.owner_id,window.LiMATOAIEngine.playingStyle(rank));
+      });
     }
-    return arena.tempos.get(bot.owner_id)??1;
+    return arena.tempos.get(bot.owner_id);
   }
   function lang(){ return q("lang")?.value || "sl"; }
   function nick(){ return (q("name")?.value || "").trim().replace(/\s+/g," ").slice(0,24); }
@@ -808,7 +875,7 @@
       if(arena.matchId!==id)return;
       const m=data.match,previous=currentKey();
       if(Number.isFinite(data.offset))arena.serverOffset=data.offset;
-      arena.match=m;arena.players=sortedPlayers(data.players,m);
+      arena.match=m;arena.players=sortedPlayers(labelArenaBots(data.players,id),m);
       arena.states=data.states;arena.userId=data.userId;
       arena.user=arena.players.find(p=>p.owner_id===data.userId);
       if(!arena.user){await exitMatch();return;}
@@ -889,9 +956,7 @@
     const valid=()=>arena.aiGeneration===generation && arena.matchId===id && arena.match?.status==="playing" && arena.match.current_round===round && arena.match.current_seat===bot.seat&&aiLeader()?.owner_id===arena.userId;
     arena.aiBusy=true;arena.aiTurnKey=turnKey;arena.aiFrameKey=turnKey;
     let open=Array.from({length:max},(_,i)=>i+1), penalty=0, serial=0;
-    const pace=tempoFor(bot)*(0.94+Math.random()*0.12);
-    // Keep the visual roll readable. Spend less time on pauses as the clock runs down.
-    const rhythm=()=>pace*clamp((secondsLeft()??0)/10,0.65,1);
+    const rhythm=window.LiMATOAIEngine.roundRhythm(tempoFor(bot),max);
     let writes=Promise.resolve();
     const paint=(vals=[],target=null,message="…")=>{
       if(!valid())return;
@@ -910,7 +975,7 @@
     let timedOut=false, lastVals=[],lastTarget=null;
     try{
       paint([],null,word("Pripravlja met…","Preparing to roll…"));
-      if(!await pause((750+Math.random()*650)*rhythm()))timedOut=true;
+      if(!await pause(rhythm.start))timedOut=true;
       const result=!timedOut&&valid()?await window.LiMATOAIEngine.playRound(max,bot.skill||"challenger"):null;
       for(const move of result?.moves||[]){
         if(!valid())break;
@@ -920,16 +985,15 @@
         lastVals=move.vals;lastTarget=move.target;
         const change=move.switchPenalty?word("Menjava kock +","Dice change +")+move.switchPenalty+" · ":"";
         paint(lastVals,lastTarget,change+word("Premišljuje…","Thinking…"));
-        const complexity=Math.max(0,(move.move?.length||1)-1)*285+(move.switchPenalty?190:0);
-        const decision=move.move?740+complexity+Math.random()*920:640+Math.random()*480;
-        if(!await pause(900+decision*rhythm())){timedOut=valid();break;}
+        const delays=rhythm.step(move,secondsLeft()??0);
+        if(!await pause(delays.before)){timedOut=valid();break;}
         if(!move.move){
           paint(lastVals,lastTarget,change+word("Ni možne poteze","No valid move"));
-          await pause(760*rhythm());break;
+          await pause(delays.after);break;
         }
         open=open.filter(n=>!move.move.includes(n));
         paint(lastVals,lastTarget,change+"✓ "+move.move.join(" + "));
-        if(!await pause((690+Math.random()*490)*rhythm())){timedOut=valid();break;}
+        if(!await pause(delays.after)){timedOut=valid();break;}
         if(!open.length)break;
       }
       if(valid()){
@@ -1034,7 +1098,7 @@
     const starter=entries.find(x=>x.p.status!=="abandoned")?.p||entries[0].p;
     const note=ordered?word("Začne ","First up ")+playerLabel(starter):
       phase?word("Znova mečejo le izenačeni igralci.","Only tied players roll again."):
-      word("Začne igralec z najvišjo vsoto.","Highest total goes first.");
+      word("Začne igralec z najnižjo vsoto.","Lowest total goes first.");
     const cards=entries.map(({p,rolls},i)=>{
       const index=ordered?0:Math.min(phase,rolls.length-1);
       const moving=!ordered&&phase===index;
