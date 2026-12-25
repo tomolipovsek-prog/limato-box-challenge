@@ -1,4 +1,4 @@
-/* LiMATO v0.6.30 · audio is optional. No game action waits for a fetch or playback. */
+/* LiMATO v0.6.31 · audio is optional. No game action waits for a fetch or playback. */
 (()=>{
   "use strict";
   const get=id=>document.getElementById(id);
@@ -22,8 +22,9 @@
     try{const saved=localStorage.getItem(pref);if(saved!==null)on=saved==="1"}catch{}
     return {pref,on,button:get(button),file,buffer:null,loading:null};
   }
-  const music=channel("music","vgMusic","vega-zvoncki.mp3?v=0630",false);
+  const music=channel("music","vgMusic","vega-zvoncki.mp3?v=0631",false);
   const dice=channel("dice","vgRollFx","vega-kocke.mp3?v=0629",true);
+  const musicLevel=.32;
   let ctx, loop, effect, serial=0, away=false, primed=false;
   const visible=()=>!document.hidden&&!away;
   function render(){
@@ -78,10 +79,21 @@
       const src=ctx.createBufferSource(),volume=ctx.createGain();
       src.buffer=buffer;src.loop=true;
       volume.gain.setValueAtTime(0,ctx.currentTime);
-      volume.gain.linearRampToValueAtTime(.32,ctx.currentTime+.30);
+      volume.gain.linearRampToValueAtTime(musicLevel,ctx.currentTime+.30);
       src.connect(volume);volume.connect(ctx.destination);
       src.start();loop={src,volume};
     }catch{failed(music)}
+  }
+  function makeRoomForDice(when){
+    if(!loop||!music.on)return;
+    const gain=loop.volume.gain;
+    // Keep the music's attack gentle and the dice transient clear even on a phone.
+    const now=ctx.currentTime;
+    const level=gain.value;
+    gain.cancelScheduledValues(now);
+    gain.setValueAtTime(level,now);
+    gain.linearRampToValueAtTime(Math.min(level,musicLevel*.6),when);
+    gain.setTargetAtTime(musicLevel,when+.43,.17);
   }
   async function roll(){
     if(!dice.on||!ctx||!visible())return;
@@ -98,7 +110,9 @@
       src.connect(volume);volume.connect(ctx.destination);
       if(effect)effect.stop();
       src.onended=()=>{if(effect===src)effect=null};
-      src.start(ctx.currentTime+.09);effect=src;
+      const when=ctx.currentTime+.09;
+      src.start(when);effect=src;
+      makeRoomForDice(when);
     }catch{failed(dice)}
   }
   function resume(){

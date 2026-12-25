@@ -3,7 +3,7 @@
 (function(){
   "use strict";
 
-  const V="0.6.30";
+  const V="0.6.31";
   const TRIAL_LIMIT=7;
   const TIME_BY_BOX={9:40,12:45,15:50,18:60};
   const LS={
@@ -68,7 +68,8 @@
   }
   function playerLabel(p){
     const c=countryOf(p), name=window.LBCIdentity?.displayName(c);
-    return '<span class="vg-mark">'+flagHTML(p)+(name?'<span class="vg-land">'+esc(name)+'</span>':"")+'</span>'+'<span class="v0622-playerName">'+esc(p?.nickname||"–")+'</span>'+(p?.is_ai?'<b class="vg-bot" title="'+word("Računalniški igralec","Computer player")+'">AI</b>':"");}
+    return '<span class="vg-mark">'+flagHTML(p)+(name?'<span class="vg-land">'+esc(name)+'</span>':"")+'</span>'+'<span class="v0622-playerName">'+esc(p?.nickname||"–")+'</span>';
+  }
   function scoreOf(p){const rs=Array.isArray(p.round_scores)?p.round_scores:[];return rs.reduce((a,b)=>a+Number(b||0),0);}
   function completedRounds(p,rounds){
     return Array.isArray(p.round_scores)&&p.round_scores.length===Number(rounds)&&p.round_scores.every(v=>Number.isInteger(v)&&v>=0&&v<=999);
@@ -1136,6 +1137,7 @@
     const m=arena.match;if(!m)return;
     const current=arena.players.find(p=>p.seat===m.current_seat);
     q("arenaTurnName").innerHTML=m.status==="playing"&&current?playerLabel(current):"–";
+    window.LBCArenaV060.updateHint?.();
     renderDraw(m);
     q("arenaRoundValue").textContent=`${m.current_round}/${m.rounds}`;
 
@@ -1438,6 +1440,7 @@
     arena.aiGeneration++;arena.aiFrame=null;arena.aiFrameKey=null;
     const channel=arena.channel;
     arena.channel=null;arena.matchId=null;arena.match=null;arena.players=[];arena.states=[];
+    window.LBCArenaV060.updateHint?.();
     arena.myTurn=false;arena.active=false;arena.currentTurnKey=null;arena.submittedTurnKey=null;arena.aiTurnKey=null;arena.aiBusy=false;
     q("arenaMatch").hidden=true;q("arenaWatch").hidden=true;q("arenaFinal").hidden=true;q("arenaCountry").disabled=arena.permanent&&knownCountry(arena.account);q("arenaFind").disabled=false;q("arenaCancel").hidden=true;
     ["name","mode","rounds","persona","playMode"].forEach(id=>{const el=q(id);if(el)el.disabled=false});
