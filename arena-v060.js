@@ -3,7 +3,7 @@
 (function(){
   "use strict";
 
-  const V="0.6.27";
+  const V="0.6.28";
   const TRIAL_LIMIT=7;
   const TIME_BY_BOX={9:40,12:45,15:50,18:60};
   const LS={
@@ -372,13 +372,21 @@
     order();new MutationObserver(order).observe(setup,{childList:true});
   }
 
+  const compactModes=window.matchMedia("(max-width: 940px)");
+  function refreshModeLabels(){
+    const pm=q("playMode");
+    if(!pm)return;
+    const room=pm.querySelector('option[value="online"]'), automatic=pm.querySelector('option[value="arena"]');
+    if(room)room.textContent=compactModes.matches?word("🔗 Online soba","🔗 Online room"):tx("inviteMode");
+    if(automatic)automatic.textContent=compactModes.matches?"⚡ Arena":tx("arenaMode");
+  }
   function addArenaOption(){
     const pm=q("playMode");
     if(!pm || pm.querySelector('option[value="arena"]')) return;
-    const room=pm.querySelector('option[value="online"]');
-    if(room)room.textContent=tx("inviteMode");
     const o=document.createElement("option");
-    o.value="arena";o.textContent=tx("arenaMode");pm.appendChild(o);
+    o.value="arena";pm.appendChild(o);
+    refreshModeLabels();
+    compactModes.addEventListener?.("change",refreshModeLabels);
 
     const panel=document.createElement("section");
     panel.id="arenaPanel"; panel.hidden=true;
@@ -1387,7 +1395,7 @@
       q("arenaPlayersLabel").textContent=tx("players");q("arenaFind").textContent=tx("find");q("arenaCancel").textContent=arena.match?.status==="finished"?word("ZAPRI ARENO","CLOSE ARENA"):tx("cancel");
       q("arenaTurnLabel").textContent=tx("turn");q("arenaRoundLabel").textContent=tx("round");q("arenaTimeLabel").textContent=tx("time");
       q("arenaWatchingLabel").textContent=tx("watching");
-      const pm=q("playMode"); if(pm){const old=pm.querySelector('option[value="online"]'),a=pm.querySelector('option[value="arena"]');if(old)old.textContent=tx("inviteMode");if(a)a.textContent=tx("arenaMode")}
+      refreshModeLabels();
     }
     if(q("v060CommunityTitle")){
       q("v060CommunityTitle").textContent=tx("community");q("v060CommunitySub").textContent=tx("communitySub");q("v060CommunityOpen").textContent=tx("addComment");

@@ -37,8 +37,11 @@ button.danger{background:linear-gradient(#9b395f,#6f1d41);border-color:#ca7488}
 .setup .vg-persona{grid-column:span 5;order:7}
 .setup #v062DifficultyWrap{grid-column:span 4;order:8}
 .setup #start{order:9;grid-column:span 4;margin-top:21px}
-.setup:has(#start[hidden]) .vg-rounds{grid-column:span 5}
-.setup:has(#start[hidden]) #v062DifficultyWrap{grid-column:span 5}
+/* The wider Arena fields belong only to the 20-track desktop grid. */
+@media(min-width:941px){
+ .setup:has(#start[hidden]) .vg-rounds,
+ .setup:has(#start[hidden]) #v062DifficultyWrap{grid-column:span 5}
+}
 .vg-name>span:first-child::after,#arenaCountryLabel::after{content:" ✦";color:var(--gold);font-size:.77em;vertical-align:top}
 #v060NameHint{font-size:.74rem;line-height:1.22;margin:0;font-weight:500;overflow-wrap:anywhere}
 .vg-choice{display:grid;position:relative;min-height:46px}
@@ -115,7 +118,6 @@ aside h2::before,aside h2::after{content:"✦";font-size:.43em;margin:0 10px;ver
  .setup #start{grid-column:1/-1;margin:4px 0 0}
  .setup .vg-rounds{grid-column:span 4}.setup .vg-persona{grid-column:span 6}
  .setup #v062DifficultyWrap{grid-column:span 5}
- .setup:has(#start[hidden]) .vg-rounds{grid-column:span 4}
  .vg-header::after{background:linear-gradient(90deg,#230833 0,#1b0638ac 30%,transparent 65%)}
  .tile{min-width:41px;height:63px;font-size:27px}
  .felt{padding:14px}
@@ -132,7 +134,15 @@ aside h2::before,aside h2::after{content:"✦";font-size:.43em;margin:0 10px;ver
  .vg-header p{font-size:.65rem;margin-top:2px}
  #help.helpFab{width:37px!important;height:37px!important;min-width:37px!important;min-height:37px!important;font-size:22px}
  .setup{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px 8px;padding:12px 10px 14px;margin-bottom:11px}
- #game .setup>label{grid-column:span 1;gap:4px;font-size:.8rem;overflow-wrap:anywhere}
+ #game .setup>label{grid-column:auto;gap:4px;font-size:.8rem;overflow-wrap:break-word}
+ #game .setup>label>span:first-child{min-width:0;line-height:1.22}
+ #game .setup>label :is(select,input){min-height:44px}
+ #arenaPanel .v060-arenaControls{grid-template-columns:minmax(0,1fr) minmax(0,1.55fr);gap:8px}
+ #arenaPanel .v060-arenaControls label{grid-column:1;min-width:0}
+ #arenaPanel .v060-arenaControls select{min-width:0;width:100%;min-height:44px}
+ #arenaPanel .v060-arenaControls button{min-height:44px}
+ #arenaPanel #arenaCancel{grid-column:1/-1}
+ #arenaPanel #arenaStatus:empty{display:none}
  #game .setup #start{grid-column:1/-1;margin:0}
  .setup input,.setup select{padding:8px 5px;font-size:.9rem}
  .setup #name{font-size:1rem}
