@@ -1,4 +1,4 @@
-/* LiMATO Box Challenge v0.6.28 — Turn & Timer UI patch
+/* LiMATO Box Challenge v0.6.29 — Turn & Timer UI patch
    Additive patch: v0.6.0 core/Arena remains intact.
    Server-side ordering and timers are implemented by 01-ARENA-v0625.sql.
 */
@@ -9,14 +9,14 @@
 
   const TXT={
     sl:{
-      hint:"Vsak vrže dve kocki. Začne najvišja vsota. Samo izenačeni mečejo znova. Čas za celo rundo je odvisen od Boxa. 1–9 = 40 s · 1–12 = 45 s · 1–15 = 50 s · 1–18 = 60 s. Po vsakih 1.000 dokončanih tekmah −1 s, največ −5 s.",
+      hint:"Igralci z oznako AI so računalniški nasprotniki. Vsak vrže dve kocki. Začne najvišja vsota. Samo izenačeni mečejo znova. Čas za celo rundo je odvisen od Boxa. 1–9 = 40 s · 1–12 = 45 s · 1–15 = 50 s · 1–18 = 60 s. Po vsakih 1.000 dokončanih tekmah −1 s, največ −5 s.",
       title:"⚡ Arena: vrstni red in čas",
       body:"Žreb z dvema kockama določi vrstni red za vse runde. Začne najvišja vsota. Ob izenačenju znova mečejo samo izenačeni igralci. Ura teče skozi celotno igralčevo rundo — med meti, razmišljanjem in provokacijami. Če igralec konča prej, igra takoj preide na naslednjega. Če čas poteče, se runda zaključi z zatečenim rezultatom (preostale odprte številke + pribitki). Časi: Classic 40 s, Extended 45 s, Pro 50 s, Master 60 s. Po vsakih 1.000 dokončanih tekmah se igralčev čas zmanjša za 1 sekundo, največ za 5 sekund.",
       community:"🎤 Community Voice",
       communityBody:"Komentarji so omejeni na 75 znakov in gredo najprej v pregled. Provokacije in humor so dobrodošli; grožnje, grobe žaljivke, opolzkost in podobna vsebina niso sprejeti."
     },
     en:{
-      hint:"Everyone rolls two dice. Highest total starts. Only tied players roll again. Round time depends on the Box. 1–9 = 40 s · 1–12 = 45 s · 1–15 = 50 s · 1–18 = 60 s. Every 1,000 completed matches reduces time by 1 s, max −5 s.",
+      hint:"AI marks computer opponents. Everyone rolls two dice. Highest total starts. Only tied players roll again. Round time depends on the Box. 1–9 = 40 s · 1–12 = 45 s · 1–15 = 50 s · 1–18 = 60 s. Every 1,000 completed matches reduces time by 1 s, max −5 s.",
       title:"⚡ Arena: order and timer",
       body:"Two dice decide the order for all rounds. The highest total starts. Tied players roll again. The clock runs for the player's entire round — throws, thinking and provocations included. If a player finishes early, play passes immediately. If time expires, the current round state becomes the score (remaining open numbers + penalties). Times: Classic 40 s, Extended 45 s, Pro 50 s, Master 60 s. Every 1,000 completed matches reduces that player's time by 1 second, up to 5 seconds.",
       community:"🎤 Community Voice",
@@ -29,9 +29,9 @@
   }
 
   function updateVersion(){
-    document.title="LiMATO Box Challenge v0.6.28";
+    document.title="LiMATO Box Challenge v0.6.29";
     const sub=document.querySelector(".brandWrap p");
-    if(sub) sub.textContent="Arena Beta v0.6.28";
+    if(sub) sub.textContent="Arena Beta v0.6.29";
   }
 
   function addArenaHint(){

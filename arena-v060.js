@@ -3,7 +3,7 @@
 (function(){
   "use strict";
 
-  const V="0.6.28";
+  const V="0.6.29";
   const TRIAL_LIMIT=7;
   const TIME_BY_BOX={9:40,12:45,15:50,18:60};
   const LS={
@@ -68,7 +68,7 @@
   }
   function playerLabel(p){
     const c=countryOf(p), name=window.LBCIdentity?.displayName(c);
-    return '<span class="vg-mark">'+flagHTML(p)+(name?'<span class="vg-land">'+esc(name)+'</span>':"")+'</span>'+'<span class="v0622-playerName">'+esc(p?.nickname||"–")+'</span>';}
+    return '<span class="vg-mark">'+flagHTML(p)+(name?'<span class="vg-land">'+esc(name)+'</span>':"")+'</span>'+'<span class="v0622-playerName">'+esc(p?.nickname||"–")+'</span>'+(p?.is_ai?'<b class="vg-bot" title="'+word("Računalniški igralec","Computer player")+'">AI</b>':"");}
   function scoreOf(p){const rs=Array.isArray(p.round_scores)?p.round_scores:[];return rs.reduce((a,b)=>a+Number(b||0),0);}
   function completedRounds(p,rounds){
     return Array.isArray(p.round_scores)&&p.round_scores.length===Number(rounds)&&p.round_scores.every(v=>Number.isInteger(v)&&v>=0&&v<=999);
@@ -93,11 +93,11 @@
     if(!arena.tempos.has(bot.owner_id)){
       const bots=arena.players.filter(p=>p.is_ai).sort((a,b)=>a.seat-b.seat);
       const n=bots.length;
-      const speeds=Array.from({length:n},(_,i)=>n===1?1.05+Math.random()*1.05:0.95+1.15*i/(n-1)+Math.random()*0.06);
+      const speeds=Array.from({length:n},(_,i)=>n===1?0.86+Math.random()*0.30:0.80+0.38*i/(n-1)+Math.random()*0.04);
       for(let i=speeds.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[speeds[i],speeds[j]]=[speeds[j],speeds[i]];}
       bots.forEach((p,i)=>{if(!arena.tempos.has(p.owner_id))arena.tempos.set(p.owner_id,speeds[i]);});
     }
-    return arena.tempos.get(bot.owner_id)??1.4;
+    return arena.tempos.get(bot.owner_id)??1;
   }
   function lang(){ return q("lang")?.value || "sl"; }
   function nick(){ return (q("name")?.value || "").trim().replace(/\s+/g," ").slice(0,24); }
@@ -889,10 +889,9 @@
     const valid=()=>arena.aiGeneration===generation && arena.matchId===id && arena.match?.status==="playing" && arena.match.current_round===round && arena.match.current_seat===bot.seat&&aiLeader()?.owner_id===arena.userId;
     arena.aiBusy=true;arena.aiTurnKey=turnKey;arena.aiFrameKey=turnKey;
     let open=Array.from({length:max},(_,i)=>i+1), penalty=0, serial=0;
-    const pace=tempoFor(bot)*(0.90+Math.random()*0.25);
-    // Occasionally a virtual player gets stuck looking for the right combination.
-    // Timeouts are caused by real elapsed time, not by altering the dice or strategy.
-    const hesitationAt=Math.random()<0.18?1+Math.floor(Math.random()*3):0;
+    const pace=tempoFor(bot)*(0.94+Math.random()*0.12);
+    // Keep the visual roll readable. Spend less time on pauses as the clock runs down.
+    const rhythm=()=>pace*clamp((secondsLeft()??0)/10,0.65,1);
     let writes=Promise.resolve();
     const paint=(vals=[],target=null,message="…")=>{
       if(!valid())return;
@@ -911,7 +910,7 @@
     let timedOut=false, lastVals=[],lastTarget=null;
     try{
       paint([],null,word("Pripravlja met…","Preparing to roll…"));
-      if(!await pause((1500+Math.random()*1700)*pace))timedOut=true;
+      if(!await pause((750+Math.random()*650)*rhythm()))timedOut=true;
       const result=!timedOut&&valid()?await window.LiMATOAIEngine.playRound(max,bot.skill||"challenger"):null;
       for(const move of result?.moves||[]){
         if(!valid())break;
@@ -919,14 +918,19 @@
         serial++;
         penalty+=move.switchPenalty||0;
         lastVals=move.vals;lastTarget=move.target;
-        paint(lastVals,lastTarget,word("Premišljuje…","Thinking…"));
-        const extra=serial===hesitationAt?9000+Math.random()*17000:0;
-        if(!await pause((3400+Math.random()*2800)*pace+extra)){timedOut=valid();break;}
-        if(!move.move){paint(lastVals,lastTarget,word("Ni možne poteze","No valid move"));await pause(1000*pace);break;}
+        const change=move.switchPenalty?word("Menjava kock +","Dice change +")+move.switchPenalty+" · ":"";
+        paint(lastVals,lastTarget,change+word("Premišljuje…","Thinking…"));
+        const complexity=Math.max(0,(move.move?.length||1)-1)*285+(move.switchPenalty?190:0);
+        const decision=move.move?740+complexity+Math.random()*920:640+Math.random()*480;
+        if(!await pause(900+decision*rhythm())){timedOut=valid();break;}
+        if(!move.move){
+          paint(lastVals,lastTarget,change+word("Ni možne poteze","No valid move"));
+          await pause(760*rhythm());break;
+        }
         open=open.filter(n=>!move.move.includes(n));
-        paint(lastVals,lastTarget,"✓ "+move.move.join(" + "));
+        paint(lastVals,lastTarget,change+"✓ "+move.move.join(" + "));
+        if(!await pause((690+Math.random()*490)*rhythm())){timedOut=valid();break;}
         if(!open.length)break;
-        if(!await pause((1200+Math.random()*1500)*pace)){timedOut=valid();break;}
       }
       if(valid()){
         if(timedOut){
@@ -1019,6 +1023,7 @@
     const firstView=drawUI.phase<0;
     const reduced=matchMedia("(prefers-reduced-motion: reduce)").matches;
     const animate=!ordered&&!reduced&&phase>drawUI.phase&&nextIn>900&&typeof cube==="function";
+    if(drawing&&!ordered&&phase>drawUI.phase&&nextIn>300)window.LBCSound?.roll();
     drawUI.key=key;
     drawUI.phase=phase;
 
@@ -1099,6 +1104,7 @@
     const rollKey=key+":"+(st?.roll_serial??"")+":"+vals.join(",")+":"+(st?.roll_serial==null?(st?.open_numbers||[]).join(","):"");
     if(arena.watchRollKey!==rollKey){
       arena.watchRollKey=rollKey;
+      if(vals.length)window.LBCSound?.roll();
       const tray=q("arenaWatchRoll");
       tray.replaceChildren();
       for(const v of vals){
@@ -1250,7 +1256,7 @@
       // Capture dice values for spectators.
       if(typeof showDice==="function"){
         const oldShowDice=showDice;
-        showDice=function(vals){arena.lastDice=[...(vals||[])];const r=oldShowDice(vals);scheduleSnapshot();return r};
+        showDice=function(vals){arena.lastDice=[...(vals||[])];const r=oldShowDice(vals);if(vals?.length)window.LBCSound?.roll();scheduleSnapshot();return r};
       }
       if(typeof renderTiles==="function"){
         const oldRender=renderTiles;
@@ -1456,7 +1462,7 @@
       if(arena.matchId && arena.myTurn && arena.match?.status==="playing") arena.db?.saveState(arena.matchId,{
         seat:arena.user?.seat,nickname:nick(),roundNumber:arena.match?.current_round||1,
         openNumbers:[...document.querySelectorAll("#tiles .tile.open")].map(x=>+x.textContent),
-        diceValues:arena.lastDice,target:null,roundScore:+q("score")?.textContent||0,totalScore:+q("total")?.textContent||0,message:""
+        diceValues:q("dice")?.children.length?arena.lastDice:[],target:null,roundScore:+q("score")?.textContent||0,totalScore:+q("total")?.textContent||0,message:""
       }).catch(()=>{});
     });
   }

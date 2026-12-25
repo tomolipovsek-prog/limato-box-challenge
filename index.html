@@ -13,7 +13,7 @@
   <meta property="og:description" content="Številke. Logika. Strategija. Kanček sreče. LiMATO Arena je odprta.">
   <meta property="og:image" content="https://tomolipovsek-prog.github.io/limato-box-challenge/app-icon.png">
   <meta property="og:url" content="https://tomolipovsek-prog.github.io/limato-box-challenge/">
-  <title>LiMATO Box Challenge v0.6.28</title>
+  <title>LiMATO Box Challenge v0.6.29</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon-192.png">
   <link rel="apple-touch-icon" href="icon-192.png">
@@ -56,7 +56,7 @@
 @media(max-width:650px){.aiChallengeGrid,.aiScoreRows{grid-template-columns:1fr}.aiChallengeBox{margin:10px 0}}
 </style>
 
-<link rel="stylesheet" href="vega.css?v=0628">
+<link rel="stylesheet" href="vega.css?v=0629">
 </head>
 <body>
 <main class="app">
@@ -65,10 +65,21 @@
       <div class="brandWrap">
         <div class="vg-eyebrow" id="salon">Salon Jurija Vege</div>
         <h1><span>LiMATO</span> Box Challenge</h1>
-        <p>Arena Beta v0.6.28</p>
+        <p>Arena Beta v0.6.29</p>
         <button type="button" id="v626Register" hidden>Ustvari račun</button>
       </div>
     </header>
+    <div id="vgSound" role="group" aria-label="Zvok" hidden>
+      <button id="vgMusic" type="button" aria-pressed="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 17V5l12-2v12M9 9l12-2"/><ellipse cx="5.6" cy="17.5" rx="3.4" ry="2.6"/><ellipse cx="17.6" cy="15.5" rx="3.4" ry="2.6"/></svg>
+        <span>Glasba</span><i aria-hidden="true"></i>
+      </button>
+      <button id="vgRollFx" type="button" aria-pressed="true">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><path stroke-width="3" d="M8 8h.1m3.9 4h.1m3.9 4h.1"/></svg>
+        <span>Zvok kock</span><i aria-hidden="true"></i>
+      </button>
+      <small id="vgSoundStatus" role="status" hidden></small>
+    </div>
     <section class="setup">
       <label class="vg-language"><span data-t="language">Jezik</span>
         <select id="lang">
@@ -160,9 +171,10 @@
 <script src="supabase-config.js?v=063"></script>
 <script type="module" src="backend.js?v=0617"></script>
 <script type="module" src="arena-db-v060.js?v=0627"></script>
-<script src="arena-v060.js?v=0628"></script>
-<script src="arena-v061-patch.js?v=0628"></script>
+<script src="vega-audio.js?v=0629"></script>
+<script src="arena-v060.js?v=0629"></script>
+<script src="arena-v061-patch.js?v=0629"></script>
 <script src="arena-v062-patch.js?v=0617"></script>
-<script src="arena-v063-ai-challenge.js?v=0627"></script>
+<script src="arena-v063-ai-challenge.js?v=0629"></script>
 </body>
 </html>

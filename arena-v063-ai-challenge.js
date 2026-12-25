@@ -1,4 +1,4 @@
-/* LiMATO Box Challenge v0.6.27 — AI Challenge
+/* LiMATO Box Challenge v0.6.29 — AI Challenge
    Additive patch: keeps Solo / Invite / Arena / Hard Mode intact.
    AI opponent uses the same Box, rounds, dice-change penalties and scoring rules.
 */
@@ -6,24 +6,20 @@
 "use strict";
 const $=id=>document.getElementById(id);
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-// v0.6.13: one COMPLETE AI throw should feel natural, not three separate 1–7 s waits.
-// Classic: 1.0–4.5 s per complete throw. Longer Boxes scale with the Arena round-time ratio.
+// A single budget includes the 900 ms die animation. Larger boxes take
+// more throws, so their per-throw pace only needs a small adjustment.
 function aiPaceScale(max=Number(s?.max)||9){
-  return ({9:1,12:45/40,15:50/40,18:60/40})[Number(max)] || 1;
+  return ({9:1,12:1.04,15:1.08,18:1.12})[Number(max)] || 1;
 }
 function aiThrowBudgetMs(max=Number(s?.max)||9){
-  const k=aiPaceScale(max);
-  // v0.6.14: every match gets its own natural tempo. Classic testing target is
-  // roughly 60–70 s for three typical rounds, but individual throws still vary.
-  const personality=ai.matchTempo || 1.95;
-  return Math.round((1000+Math.random()*3500)*k*personality);
+  return Math.round((1800+Math.random()*1800)*aiPaceScale(max)*ai.matchTempo);
 }
 async function aiPause(ms){ await sleep(Math.max(80,Math.round(ms))); }
 
 const TURN_SECONDS={9:40,12:45,15:50,18:60};
 const ai={
   enabled:false, started:false, level:"challenger", results:[], roundLogs:[], running:false,
-  turnTimer:null, turnEndsAt:0, turnOwner:null, starter:"human", generation:0, orderFirst:"human", orderWaiting:false, orderHuman:null, orderAI:null, matchTempo:1.42, lastHumanResultsSeen:0
+  turnTimer:null, turnEndsAt:0, turnOwner:null, starter:"human", generation:0, orderFirst:"human", orderWaiting:false, orderHuman:null, orderAI:null, matchTempo:1.12, lastHumanResultsSeen:0
 };
 
 function turnSeconds(){
@@ -203,55 +199,129 @@ function subsets(nums,target){
   rec(0,target,[]);
   return out;
 }
-function hasCombo(nums,target){return subsets(nums,target).length>0}
-function futureMobility(open){
-  let score=0;
-  for(let t=2;t<=18;t++) if(hasCombo(open,t)) score++;
-  return score;
+function defaultDiceFor(max){return ({9:2,12:2,15:3,18:4})[max]||2}
+
+// Changes cost exactly what changeDice charges a human, before the next throw.
+const changeCost=[2,3,4];
+const chance=[new Float64Array(25)];
+chance[0][0]=1;
+for(let d=1;d<=4;d++){
+  const row=new Float64Array(25);
+  for(let t=d;t<=6*d;t++)for(let face=1;face<=Math.min(t,6);face++)row[t]+=chance[d-1][t-face]/6;
+  chance.push(row);
 }
-function chooseMove(open,target,level){
+
+// A board is a subset of the remaining tiles. Each subset has 16 cases
+// (0–3 changes already used, 1–4 dice). Values are expected points still
+// closable, net of FUTURE fees. Solve small boards bottom-up, so a phone
+// never has to build a table for all 2^18 positions of the largest Box.
+async function solveBoard(tiles){
+  const limit=1<<tiles.length, totals=new Uint8Array(limit);
+  const fixed=new Float32Array(limit*16), best=new Float32Array(limit*16);
+  const byTarget=new Float32Array(25*16);
+  let start=Date.now();
+  for(let mask=1;mask<limit;mask++){
+    // Let the UI breathe on slower phones while filling a cold table.
+    if(mask%128===0&&Date.now()-start>=6){await sleep(0);start=Date.now();}
+    const low=mask & -mask;
+    totals[mask]=totals[mask^low]+tiles[31-Math.clz32(low)];
+    byTarget.fill(0);
+    // Compare every legal way to cover the same observed total.
+    for(let sub=mask;sub;sub=(sub-1)&mask){
+      const t=totals[sub];
+      if(t>24)continue;
+      const after=(mask^sub)*16;
+      for(let j=0;j<16;j++){
+        const gain=t+best[after+j], k=t*16+j;
+        if(gain>byTarget[k])byTarget[k]=gain;
+      }
+    }
+    const base=mask*16;
+    for(let j=0;j<16;j++){
+      const d=(j&3)+1;
+      let gain=0;
+      // A missed total closes zero points and ends the round.
+      for(let t=d;t<=6*d;t++)gain+=chance[d][t]*byTarget[t*16+j];
+      fixed[base+j]=gain;
+    }
+    for(let j=0;j<16;j++){
+      const changes=j>>2;
+      let gain=fixed[base+j];
+      if(changes<3){
+        const next=base+4*(changes+1);
+        for(let i=0;i<4;i++)if(i!==(j&3))gain=Math.max(gain,fixed[next+i]-changeCost[changes]);
+      }
+      best[base+j]=gain;
+    }
+  }
+  const position=items=>items.reduce((mask,tile)=>mask|(1<<tiles.indexOf(tile)),0);
+  return {
+    dice(open,d,changes,margin){
+      if(changes>=3)return d;
+      const base=position(open)*16+changes*4;
+      let choice=d, gain=fixed[base+d-1]+margin;
+      for(let i=1;i<=4;i++){
+        const candidate=fixed[base+4+i-1]-changeCost[changes];
+        if(d!==i&&candidate>gain){choice=i;gain=candidate;}
+      }
+      return choice;
+    },
+    value(left,d,changes){return best[position(left)*16+changes*4+d-1];}
+  };
+}
+const fullBoxCache=new Map();
+function strategyFor(open,max){
+  if(open.length!==max)return solveBoard(open);
+  if(!fullBoxCache.has(max))fullBoxCache.set(max,solveBoard(open));
+  return fullBoxCache.get(max);
+}
+
+// On large, dense boards prefer to clear expensive tiles with a single
+// selection and keep combinations available for likely follow-up rolls.
+function openingValue(left,d){
+  let sums=1, risk=0;
+  for(const n of left){sums|=sums<<n;risk+=n*n;}
+  let gain=0;
+  for(let t=d;t<=6*d;t++)if(sums&(1<<t))gain+=chance[d][t]*t;
+  return gain+left.length*.32-risk*.003;
+}
+function chooseMove(open,target,level,plan,d,changes){
   const opts=subsets(open,target);
   if(!opts.length)return null;
-  if(level==="beginner") return opts[Math.floor(Math.random()*opts.length)];
+  if(opts.length===1)return opts[0];
+  if(level==="beginner")return opts[Math.floor(Math.random()*opts.length)];
   const ranked=opts.map(c=>{
     const left=open.filter(n=>!c.includes(n));
-    let value=futureMobility(left)*3-left.reduce((a,b)=>a+b,0)*.12;
-    value+=c.reduce((a,b)=>a+b,0)*.08-c.length*.12;
-    if(level==="master"){
-      let next=0;
-      for(let t=2;t<=12;t++){
-        const nopts=subsets(left,t);
-        if(nopts.length) next+=Math.max(...nopts.map(x=>futureMobility(left.filter(n=>!x.includes(n)))));
-      }
-      value+=next*.08;
-    }
-    return {c,value};
+    return {c,value:plan?plan.value(left,d,changes):openingValue(left,d)};
   }).sort((a,b)=>b.value-a.value);
-  if(level==="challenger"&&ranked.length>1&&Math.random()<.18)return ranked[1].c;
+  const easier=level==="club", expert=level==="master";
+  const tolerance=expert ? .00001 : easier ? 3.5 : 1.75;
+  if(Math.random()<(expert ? .5 : easier ? .36 : .18)){
+    const near=ranked.slice(1,4).filter(x=>ranked[0].value-x.value<=tolerance);
+    if(near.length)return near[Math.floor(Math.random()*near.length)].c;
+  }
   return ranked[0].c;
-}
-function defaultDiceFor(max){return ({9:2,12:2,15:3,18:4})[max]||2}
-function maybeChangeDice(open,dice,switches,level){
-  if(switches>=3||level==="beginner")return dice;
-  const high=Math.max(0,...open);
-  if(open.length<=4&&dice>1)return dice-1;
-  if(level==="master"&&open.length>=8&&high>=13&&dice<defaultDiceFor(s.max))return dice+1;
-  return dice;
 }
 
 async function playAIRound(max,level){
   let open=Array.from({length:max},(_,i)=>i+1),penalty=0,switches=0;
-  let dice=defaultDiceFor(max),throws=0,moves=[];
-  while(open.length&&throws<80){
-    const nd=maybeChangeDice(open,dice,switches,level);
+  let dice=defaultDiceFor(max),throws=0,moves=[],plan=null;
+  while(open.length&&throws<max){
+    // Cache the whole Classic and Extended table. Larger boxes transition
+    // to the exact solver once only ten tiles remain (at most 1024 states).
+    if(!plan&&(max<=12||open.length<=10)&&level!=="beginner")plan=await strategyFor(open,max);
+    // Open with the same standard dice as the player. A lower-skill
+    // opponent only switches when its expected benefit is more decisive.
+    const margin=level==="master"?0:level==="club"?1.5:.7;
+    const nd=plan&&throws>0?plan.dice(open,dice,switches,margin):dice;
     let switchPenalty=0;
     if(nd!==dice){
-      switchPenalty=[2,3,4][switches]||0;
+      switchPenalty=changeCost[switches];
       penalty+=switchPenalty; switches++; dice=nd;
     }
     const vals=Array.from({length:dice},()=>1+Math.floor(Math.random()*6));
     const target=vals.reduce((a,b)=>a+b,0); throws++;
-    const move=chooseMove(open,target,level);
+    const move=chooseMove(open,target,level,plan,dice,switches);
     moves.push({vals,target,move:move?move.slice():null,dice,switchPenalty,openBefore:open.slice()});
     if(!move)break;
     open=open.filter(n=>!move.includes(n));
@@ -259,8 +329,10 @@ async function playAIRound(max,level){
   return {score:open.reduce((a,b)=>a+b,0)+penalty,penalty,throws,open,moves};
 }
 
+// The public entry point supplies Arena seats only. The optional beginner
+// in the local duel calls playAIRound directly and stays beginner-friendly.
 window.LiMATOAIEngine=window.LiMATOAIEngine||{};
-window.LiMATOAIEngine.playRound=(max,level="challenger")=>playAIRound(Number(max)||9,level);
+window.LiMATOAIEngine.playRound=(max,level="challenger")=>playAIRound(Number(max)||9,level==="beginner"?"club":level);
 
 function levelName(){return ai.level==="beginner"?"🟢 Začetnik":ai.level==="master"?"🔴 Mojster":"🟡 Izzivalec"}
 function renderAI(){
@@ -338,18 +410,14 @@ async function showAIRound(roundIndex,r){
   for(let i=0;i<r.moves.length;i++){
     if(turnExpired("ai")) break;
     const m=r.moves[i];
-    const budget=aiThrowBudgetMs();
-    // Budget covers the WHOLE throw: preparation + visible dice + decision + closing.
-    const prep=Math.max(120,budget*.16);
-    const think=Math.max(180,budget*.28);
-    const closeTime=Math.max(120,budget*.20);
-    const tail=Math.max(100,budget-prep-think-closeTime-900);
+    const budget=aiThrowBudgetMs()-900;
+    const prep=budget*.19, think=budget*.42, closeTime=budget*.24, tail=budget*.15;
 
     if(m.switchPenalty){
       actualPenalty+=m.switchPenalty;
       setLiveBase(`🤖 <b>LiMATO AI — runda ${roundIndex+1}</b><br>🔄 Zamenja število kock na <b>${m.dice}</b> &nbsp; (+${m.switchPenalty} pribitka)`);
       $("diceCount").textContent=m.dice; $("penalty").textContent=actualPenalty;
-      await aiPause(Math.min(350*aiPaceScale(),prep)); if(turnExpired("ai")) break;
+      await aiPause(440*aiPaceScale()); if(turnExpired("ai")) break;
     }
 
     renderAITiles(actualOpen); $("target").textContent="–"; $("selected").textContent="0";
@@ -370,14 +438,12 @@ async function showAIRound(roundIndex,r){
       setLiveBase(`🤖 <b>LiMATO AI — met ${i+1}</b><br>🧠 Izbere: <b>${m.move.join(" + ")}</b>`);
       flashAICloseButton(true);
       await aiPause(closeTime); if(turnExpired("ai")){flashAICloseButton(false);break;}
-      for(const n of m.move){
-        actualOpen=actualOpen.filter(x=>x!==n); renderAITiles(actualOpen);
-        $("score").textContent=actualOpen.reduce((a,b)=>a+b,0)+actualPenalty;
-        await aiPause(Math.min(90*aiPaceScale(),Math.max(35,tail/Math.max(1,m.move.length))));
-        if(turnExpired("ai"))break;
-      }
+      // Confirm one complete combination, just like a human click.
+      actualOpen=actualOpen.filter(n=>!m.move.includes(n));
+      renderAITiles(actualOpen);
+      $("score").textContent=actualOpen.reduce((a,b)=>a+b,0)+actualPenalty;
       $("selected").textContent="0"; $("target").textContent="–"; $("dice").innerHTML=""; flashAICloseButton(false);
-      if(turnExpired("ai"))break;
+      if(!actualOpen.length||turnExpired("ai"))break;
       await aiPause(tail);
     }else{
       setLiveBase(`${live.dataset.base||live.innerHTML}<br>⛔ Ni veljavne kombinacije. Runda je končana.`);
@@ -443,7 +509,7 @@ function finalVerdict(){
 function resetAI(){
   stopTurnTimer();
   syncMode(); ai.results=[]; ai.roundLogs=[]; ai.running=false; ai.starter="human";
-  ai.matchTempo=1.78+Math.random()*.34; // 1.78–2.12: target ~20–24 s typical Classic AI round
+  ai.matchTempo=.98+Math.random()*.28;
   ai.lastHumanResultsSeen=0; aiAutoAdvancePending=false;
   if($("aiStartRoll")){$("aiStartRoll").hidden=true;$("aiStartRoll").innerHTML="";}
   if($("aiVerdict"))$("aiVerdict").textContent="";
@@ -641,7 +707,7 @@ function bootAIChallenge(){
         $("name").addEventListener("change",syncHumanName);
         syncHumanName();
       }
-      console.info("LiMATO Box Challenge v0.6.27 AI Challenge mounted");
+      console.info("LiMATO Box Challenge v0.6.29 AI Challenge mounted");
     }else if(tries>=100){
       clearInterval(timer);
       console.warn("LiMATO AI Challenge: #playMode was not created in time.");
@@ -649,5 +715,5 @@ function bootAIChallenge(){
   },100);
 }
 bootAIChallenge();
-console.info("LiMATO Box Challenge v0.6.27 AI Challenge loaded");
+console.info("LiMATO Box Challenge v0.6.29 AI Challenge loaded");
 })();
