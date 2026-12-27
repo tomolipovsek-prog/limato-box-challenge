@@ -1,4 +1,4 @@
-// LiMATO Box Challenge v0.6.33 — Arena/Supabase data layer.
+// LiMATO Box Challenge v0.6.34 — Arena/Supabase data layer.
 // Uses its own persisted auth storage so the proven v0.5 Invite Room remains untouched.
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
@@ -171,6 +171,7 @@ async function cancelQueue(){
   if(error) throw error;
 }
 
+let legacyMatch=null;
 async function getMatch(matchId){
   const u=await ensureAuth();
   // One PostgreSQL statement, so a finished status and the final scores are consistent.
@@ -185,6 +186,8 @@ async function getMatch(matchId){
     completed_games:0
   }));
   const players=[...(humans||[]),...ai].sort((a,b)=>a.seat-b.seat);
+  // Snapshot uses to_jsonb(row), so a missing key means the legacy layout.
+  legacyMatch=players.some(p=>!Object.prototype.hasOwnProperty.call(p,"round_penalties"))?matchId:null;
   return {match,players,states:states||[],userId:u.id,offset};
 }
 
@@ -228,12 +231,14 @@ async function saveState(matchId, snapshot){
 async function commitRound(matchId,seat,roundNumber,roundScore,penalty){
   const args={p_match_id:matchId,p_round_number:Number(roundNumber),p_round_score:Number(roundScore)};
   if(seat!==null)args.p_seat=Number(seat);
-  let result=await sb.rpc("lbc_arena_complete_v0632",{
-    ...args,p_seat:seat===null?null:Number(seat),p_penalty:penalty??null
-  });
-  if(result.error?.code==="PGRST202"){
-    // A rollout must not strand an active match. Tell players if only scores can be saved.
-    window.dispatchEvent(new CustomEvent("lbc-stats-unavailable",{detail:{matchId}}));
+  let result;
+  if(matchId!==legacyMatch){
+    result=await sb.rpc("lbc_arena_complete_v0632",{
+      ...args,p_seat:seat===null?null:Number(seat),p_penalty:penalty??null
+    });
+    if(result.error?.code==="PGRST202")legacyMatch=matchId;
+  }
+  if(!result||result.error?.code==="PGRST202"){
     result=await sb.rpc(seat===null?"lbc_arena_complete_turn":"lbc_arena_complete_ai_turn",args);
   }
   if(result.error)throw result.error;

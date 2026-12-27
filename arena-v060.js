@@ -3,7 +3,7 @@
 (function(){
   "use strict";
 
-  const V="0.6.33";
+  const V="0.6.34";
   const TRIAL_LIMIT=7;
   const TIME_BY_BOX={9:40,12:45,15:50,18:60};
   const LS={
@@ -89,70 +89,228 @@
     return ordered.map(p=>({p,eligible:complete(p),rank:complete(p)?ordered.findIndex(v=>complete(v)&&scoreOf(v)===scoreOf(p))+1:null}));
   }
   function aiLeader(){return arena.players.filter(p=>!p.is_ai&&p.status!=="abandoned"&&!p.left_at).sort((a,b)=>a.seat-b.seat)[0];}
-  // Arena display names only. Every viewer uses the same match and seat, even
-  // after a reload or a change of turn leader. Keep the AI badge and identity.
+  // Cosmetic identities only. Everyone at a table sees the same roster.
   const labelArenaBots=(()=>{
+    // Local given names and words for handles. Country codes index the existing flag sprite.
+    const pools=new Map();
+    function pool(codes,words){
+      const bag=words.split(" ");
+      for(const code of codes.split(" "))pools.set(code,bag);
+    }
+    pool("SI","Ajda Jaka Nejc Zala Tine Ursa Neza Lan Primoz Jan Manca Tisa Vid Svit Brina Kaja Miha Uros Kras Soca Bled Triglav");
+    pool("HR","Borna Dora Ivan Nela Petra Tena Fran Roko Stipe Karla Nika Toni Vito Dalmacija Otok Krk Jadran");
+    pool("RS ME BA","Nikola Sava Tarik Ena Milos Una Bojan Lana Emir Dusan Amina Luka Ivo Vuk Milica Drina Tara Mostar");
+    pool("MK","Vesna Goce Dejan Jana Pero Petar Elena Blazhe Mila Boris Biser Vardar Ohrid");
+    pool("AL XK","Arta Luan Drita Valon Gent Besa Enis Era Ilir Bora Donika Drin Vjosa Fatos");
+    pool("IT","Gio Carlo Rina Dario Marco Lupo Luca Elena Rocco Fabio Rita Gigi Vale Chiara Alba Nino Vespa Sole Roma Garda");
+    pool("MT","Toni Manuel Lara Maria Karl Jean Ben Clare Andre Nadia Sliema Gozo Mdina");
+    pool("ES","Javi Alvaro Raul Julia Bea Carmen Manu Eva Pablo Guille Isa Dani Paco Sergio Clara Luz Fuego Sol Vigo Mar");
+    pool("PT","Rui Joao Ivo Luis Ines Beatriz Diogo Ana Tiago Nuno Sofia Bia Pedro Leo Porto Tejo Faro");
+    pool("FR","Lea Lou Jules Manon Luc Remi Noe Camille Elise Marc Lise Chloe Sacha Alex Nico Paul Zoe Lune Vent Ciel Sable");
+    pool("BE LU","Emile Julie Bas Eva Bram Lars Noa Gilles Wim Tess Alex Noor Max Liege Brugge Ardenne");
+    pool("NL","Daan Bram Rik Anne Saar Lars Ilse Tess Sem Pim Lisa Max Ruben Lotte Iris Joost Maas Delft Utrecht");
+    pool("DE","Kai Leon Jana Nele Jonas Paul Tobi Leni Lars Tim Uwe Sven Lena Finn Felix Ben Jule Wald Elbe Berlin Rhein");
+    pool("AT","Sigi Lukas Lisa Stefan Anna Max Flo Marie Niki Felix Greta Moritz Jakob Sophie Alpen Wien Enns Graz");
+    pool("CH","Livia Urs Nino Joel Lara Jan Luca Gian Lea Marc Andri Nina Noel Reto Sina Aare Jura Valais Bern");
+    pool("DK","Mads Liva Niels Astrid Oskar Lars Jens Emil Freja Soren Lauge Viggo Ida Lise Fjord Fyn");
+    pool("SE","Alva Emil Frida Hugo Saga Ebba Erik Otto Nils Olle Liv Stina Gustav Sven Elin Kaj Malin Lund Umea");
+    pool("NO","Ingrid Even Olav Lars Solveig Sigrid Knut Tor Mari Kari Ivar Lea Sondre Eira Espen Rune Bergen Nord");
+    pool("FI","Simo Lumi Anni Eetu Aki Veera Oona Eero Aino Pekka Jari Lauri Saara Niilo Mikko Sanni Juho Sisu Suomi");
+    pool("IS","Ari Birta Edda Freyja Helga Inga Aron Thor Magnus Hekla Loki Saga Einar Orri Vik");
+    pool("GB","Will Izzy Mae Alfie Charlie Nick Max Liam Amy Ellie Joey Tom Evie Ted Finn Kate Moss Fox London Tyne Clyde");
+    pool("IE","Cian Niamh Aisling Dara Sean Eoin Orla Niall Finn Ciara Conor Aidan Erin Oisin Shay Kerry Cork Derry");
+    pool("PL","Ola Jan Marek Bartek Basia Ada Piotr Lena Jacek Tomek Zosia Magda Kuba Iga Antek Witek Ewa Wisla Krakow");
+    pool("CZ SK","Tomas Zuzka Eva Ondra Jakub Matyas Miro Jan Jana Tereza Filip Sima Peter Hana Radek Nika Brno Tatry");
+    pool("HU","Zoli Gabor Bence Eszti Noemi Dori Laci Nori Tibor Mate Peter Attila Kata Lili Imre Duna Balaton");
+    pool("RO MD","Radu Luca Irina Ioan Vlad Dan Ana Mara Tudor Paul Sorin Adi Elena Mihai Andrei Alina Rares Cluj");
+    pool("BG","Boris Simo Eva Nikol Dimo Teo Ivan Gabi Rosi Mira Petar Maya Todor Rila Varna Iskar");
+    pool("GR CY","Iris Kostas Nikos Eleni Andreas Yannis Zoe Theo Aris Dimi Maria Alex Petros Sofia Thanos Kreta Naxos");
+    pool("LT","Lina Ieva Jonas Rasa Lukas Domas Ruta Milda Ugne Matas Justas Tomas Saule Neris");
+    pool("LV","Martins Liene Ilze Reinis Rihards Janis Aija Dace Zane Elina Karlis Gatis Juris Riga");
+    pool("EE","Kati Indrek Peeter Liis Piret Jaan Taavi Kaja Liisa Mari Rasmus Erik Tartu Saare");
+    pool("UA","Oksana Artem Lesia Max Danylo Oleh Taras Bohdan Iryna Olena Mykola Mila Nazar Sofi Dnipro Lviv");
+    pool("RU BY","Ivan Sasha Vera Anton Katya Denis Dima Misha Nina Pavel Boris Roma Alex Olga Irina Vika Leon Mira");
+    pool("TR","Ece Eren Emre Can Yasin Ada Ali Suna Selin Elif Deniz Arda Esra Kaya Alp Asli Mert Ipek Izmir");
+    pool("GE","Nino Levan Giorgi Tiko Lika Dato Maia Luka Saba Ana Mari Giga Tbilisi Kura");
+    pool("AM","Ani Aram Mari Tigran Sona Hayk Vahan Tatev Narek Lilit Anahit Aren Levon Sevan");
+    pool("AZ","Ayla Elnur Aysel Kamran Rauf Leyla Nigar Orkhan Sabina Javid Farid Baku");
+    pool("US","Jake Jay Emma Lily Jax Mia Wes Cole Alex Jade Finn Cody Quinn Rory Brook Sky Duke Andy Sam Miles Juno Austin Indy");
+    pool("CA","Jules Sam Maya Leo Noah Theo Chaz Drew Marc Ava Jamie Lou Tess Jack Nate Remy Eli Jasper Yukon Banff");
+    pool("MX","Chuy Memo Luis Miguel Beto Ale Xime Luz Pepe Lupita Jose Fer Paco Ceci Raul Mari Diego Neto Maya Sol");
+    pool("BZ GY","Ali Earl Maya Ian Rosa John Erin Evan Joe Ella Roy Kay Vince Leon Ryan Kai");
+    pool("GT HN SV NI CR PA","Sofi Ale Luis Dani Isa Cris Jorge Ana Mario Gaby Jose Rene Julia David Lalo Andres Sol Tico");
+    pool("CU DO","Leo Ada Raul Carlos Yuli Jose Alba Rigo Tony Mariel Luis Fran Lili Tito Ana Mar Son");
+    pool("JM TT BB BS","Andre Kade Sasha Alisha Zion Des Kay Nia Sean Jay Omar Devon Leah Chris Kian Coral Reef");
+    pool("HT","Marie Jean Yves Noel Pierre Junior Rose Mica Jo Jude Eddy Dani Lise Solay");
+    pool("BR","Duda Gui Joao Gabi Neto Rafa Ana Bia Pedro Leo Luiza Beto Lucas Bela Caio Thiago Nando Zeca Sol Rio Bahia Samba");
+    pool("AR UY","Santi Mati Nico Agus Mili Vale Emi Fede Pato Facu Leo Manu Seba Luz Juan Cami Ciro Nati Rio Sur");
+    pool("CL","Paz Seba Jose Dani Cami Ines Mati Tomas Bea Nico Cris Mario Santi Diego Vale Sur Andes Atacama");
+    pool("PE BO EC","Luz Ana Diego Javi Juan Cris Leo Rosa Jose Ivan Luis Vale Ceci Josue Sol Andes Condor");
+    pool("CO VE PY","Juan Cami Lina Simon Rosa Diego Pablo Luis Cris Dani Andres Mateo Santi Carlos Sol Rio Cafe");
+    pool("SR","Ravi Tara Joy Anil Raj Kevin Ash Rohan Maya Nita Chan Sid Sita Robin");
+    pool("MA DZ TN","Yasin Amine Karim Imane Rania Omar Idris Leila Yara Ali Aya Hiba Sami Rami Ilyas Lina Adam Atlas");
+    pool("EG LY SD","Youssef Adel Hana Noor Ali Hala Dina Ziad Sara Omar Mariam Ahmed Nada Nader Amr Malik Nile");
+    pool("ET ER","Abel Meron Amanuel Eden Selam Hanna Tesfay Kidus Beza Henok Lulit Dawit Rahel Yonas");
+    pool("SO DJ","Ayaan Abdi Amal Fadumo Ilyas Maryam Omar Layla Hani Samira Liban Jama Aden Farah");
+    pool("KE TZ UG RW BI","Amani Juma Nuru Ali Asha Kato Joy Musa Neema David Joan Peter Wema Grace Imani Zuri Kito Safari");
+    pool("NG","Chidi Tunde Ada Seyi Nneka Ayo Emeka Efe Bisi Kemi Uche Nnamdi Tobi Femi Lola Zainab Lagos");
+    pool("GH","Kojo Kofi Ama Abena Kwame Akosua Yaw Esi Nana Kwaku Adwoa Yaa Kweku Kwesi Accra");
+    pool("SN ML GN GM BF NE MR","Moussa Adama Mariam Amadou Awa Fatou Aliou Mamadou Aminata Ibra Samba Binta Oumar Salif Issa");
+    pool("SL LR","Emmy John Abu David Hassan Alex Fatu Aisha Ishmael Daniel Ruth Josie Junior Lydia");
+    pool("CI CM GA CD CG BJ TG TD","Grace David Aime Joelle Alex Awa Eric Yves Esther Jean Joel Flora Ange Paul Kofi Marc Junior");
+    pool("ZA NA BW ZW ZM MW","Lebo Katlego Neo Sam Thabo Ben Naledi Lindi Sipho Chris Kuda Zara Dan Kay June Tumi Luna");
+    pool("AO MZ CV","Joao Ana Edson Mario Paulo Isabel Pedro Leo Beto Rosa Carlos Sara Jorge Mara Luz");
+    pool("MG MU SC","Rina Aina Fara Anil Maya Joel Rani Mika Ryan Dina Bruno Lisa Sari Jade Oceane");
+    pool("IL","Noam Eitan Ron Maya Lior Amir Tal Yael Omer Dana Tomer Gal Yuval Neta Adi Aviv");
+    pool("JO LB PS SY IQ","Omar Fadi Haneen Zain Samir Nabil Sami Yara Reem Tarek Huda Rami Noor Jad Jana Karim Ali Ruba");
+    pool("AE BH QA SA KW OM YE","Faisal Layla Ali Rayan Amal Zayed Mariam Khalid Maha Saif Noura Fahad Hadi Anas Nada Sami Dana");
+    pool("IR AF","Arman Dara Roshan Arya Leila Sina Hamed Saba Tara Farid Sami Roya Milad Nima Reza Zara");
+    pool("KZ KG UZ TJ TM","Timur Alina Dilshod Murat Kamila Aida Aziza Bakyt Adil Samir Damir Sultan Rustam Aliya Asel");
+    pool("IN","Ravi Anu Riya Amit Tara Priya Arjun Jai Neha Dev Kiran Meera Ishaan Raj Maya Adi Vikram Asha Arya Goa");
+    pool("PK BD","Ali Ayan Iman Farhan Nila Imran Zoya Rafi Arif Fahim Sara Safa Saba Adeel Sami Noor Bilal");
+    pool("LK NP BT MV","Suman Nima Lila Arun Sonam Tashi Anil Milan Ravi Sanju Asha Tara Rani Kiran Daya Nila");
+    pool("CN TW","Lin Ming Xin Wei Hui Mei Shan Jun Yun Liang Xia Fang Tao Chen Yan Lei Han Jia Xiao Long Bo Hao");
+    pool("MN","Bat Bataa Naran Saran Dulguun Altan Naraa Ariun Temuulen Erdene Bold Tuya");
+    pool("JP","Sora Yui Kai Riku Hiro Aya Rin Kaito Mina Ryo Akira Hana Yuki Keiko Haru Nao Sakura Kenta Kumo Fuji Nami");
+    pool("KR","Min Joon Hae Bora Hye Jisu Ara Jiho Jina Tae Sujin Yuna Minho Hyun Hana Jun Jin Seul Busan");
+    pool("PH","Joey Angel Bea Paolo Carlo Mia May AJ Rina Noel Kim Nico Jun Lia Miguel Pia Leo Tala Cebu");
+    pool("ID","Andi Putri Sari Dwi Budi Rizky Ayu Bayu Eka Wayan Agung Dewi Rani Sri Ari Raka Dian Joko Bali");
+    pool("MY SG BN","Nur Adam Farah Amir Mei Jun Wei Jia Siti Lee Kai Aiman Syed Hana Ben Yin Ken Riz Sam");
+    pool("VN","Anh Linh Minh Thanh Huy Hoa Mai Quang Long Lan Bao An Thao Tuan Hai Ngoc Son Khoa");
+    pool("TH LA","Pim Nok Ton Ploy Mint Dao Beam Mali Noi Som Mook Bua Kai Lek Jai Nam Niran Thai");
+    pool("KH","Dara Srey Sokha Vanna Samnang Chea Bopha Rith Pisey Leak Sophea Nita Angkor");
+    pool("MM","Aung Thiri Htet Min May Win Nway Hein Moe Nyein Myat Zar Lin Tun");
+    pool("AU NZ","Jack Lachie Aria Zoe Tess Dave Mila Oliver Ruby Finn Max Charlie Beau Levi Kiri Kai Nate Riley Cam Sunny");
+    pool("FJ WS TO PG VU","Sina Manu Ana Vili Lani Sela Mika Joe Pita Sione Ben Niko Mere Lucy Koa Lia Coral");
+    const countries=[...pools.keys()];
     const words=s=>s.split(" ");
-    const local={
-      SE:words("Alva Arvid Astrid Ebba Edda Elin Ellen Elsa Emil Erik Ester Freja Gustav Hanna Hugo Ida Ingrid Iris Isak Jens Klara Linus Lovisa Lukas Malin Nils Nora Oskar Rasmus Saga Signe Siri Stina Sven Tilda Viggo"),
-      ES:words("Alba Alex Alicia Alma Alvaro Ana Ander Andres Berta Bruno Carla Carmen Dani Diego Elena Enrique Eva Gabi Hugo Ines Isabel Javier Joel Julia Leo Lucia Luis Mateo Nico Noa Pablo Paco Pilar Raul Rosa Silvia Tomas Vera"),
-      FR:words("Adele Alban Alice Aline Axel Belle Camille Celia Chloe Clara Denis Elise Emile Enzo Fabien Felix Ines Jade Jules Lea Leon Louis Louise Luc Manon Marc Maxime Noemie Paul Remi Rose Simon Theo Victor Yvan Zoe"),
-      FI:words("Aapo Aino Aki Aleksi Anni Eero Eetu Eila Elias Elina Emmi Heikki Ilari Jari Jenna Joni Kaisa Lauri Lumi Mari Matias Mika Minna Niko Noora Olli Onni Otto Pekka Ronja Saara Sanni Satu Teemu Tomi Vilma"),
-      HR:words("Ana Ante Borna Bruno Dino Dora Elena Eva Filip Fran Hrvoje Igor Ivan Iva Jana Josip Karla Leo Lovro Lucija Luka Maja Marin Marta Mate Mia Nika Nina Petra Roko Sara Sven Tin Toma Vedran Zora"),
-      DE:words("Amelie Anna Anton Ben Carl Ella Emil Emma Felix Finn Frieda Greta Hanna Jan Jule Julia Lara Leni Leon Lina Lotte Luca Lukas Max Mia Mila Moritz Nele Noah Paul Pia Simon Theo Tim Tom Vera"),
-      AT:words("Anna Ben David Elias Ella Emma Fabian Felix Florian Hanna Ida Jakob Jonas Julia Lara Lena Leon Lisa Lukas Marie Max Mia Nora Paul Sophie Tobias"),
-      IT:words("Aldo Alice Andrea Arianna Bianca Chiara Dario Elena Elisa Enzo Fabio Gemma Giada Giulia Irene Laura Luca Marco Matteo Nina Paolo Piero Sara Sofia Viola"),
-      PL:words("Adam Alicja Ania Bartek Dorota Ewa Filip Hanna Igor Jan Julia Kamil Kasia Kuba Lena Marek Marta Ola Patryk Piotr Pola Tomek Zosia Zuzia"),
-      SI:words("Ajda Anja Blaž Bor Eva Filip Gal Jaka Jan Katja Lara Lea Luka Maj Maja Miha Nejc Nika Nina Rok Sara Tadej Tjaša Vid Vita Zala Žiga")
-    };
-    const stems=words("Amber Alpine Arrow Ash Atlas Autumn Azure Blue Brass Breeze Cedar Cloud Cobalt Coral Copper Crimson Dusk Echo Ember Finch Frost Gold Harbor Hazel Indigo Ivory Jade Lake Lilac Lunar Maple Meadow Mint Mist Moon Moss Nova Olive Onyx Orbit Pearl Pine Polar River Ruby Sage Silk Silver Solar Star Stone Storm Swift Terra Tide Topaz Velvet Violet Willow Wind Winter Zephyr");
-    const tails=words("Ace Bay Beam Bee Bell Bird Bloom Bolt Brook Cat Charm Coast Comet Cove Crow Dawn Deer Dice Drift Drop Dune Dust Elm Fern Field Fire Fox Gale Gem Glow Hawk Hill Ice Jazz Key Kite Lake Leaf Light Lynx Mist Moon Muse Oak Owl Peak Pine Plum Pond Pulse Rain Ray Reef Rise Rock Rose Rune Sky Snow Spark Star Stone Sun Swan Swift Tide Trail Tree Vale Wave Wing Wolf Wren");
-    const retired=new Set(words("mia77 nordicfox lukaq nina88 maxbox kira21 leox tara9 janpro sofiq"));
-    const letters="ABCDEFGHJKLMNPRSTVWZ";
-    const key=s=>String(s??"").normalize("NFKC").trim().toLowerCase();
-    // Deterministic cosmetic variation. Never consume a dice roll.
-    function stream(seed){
+    const places=words("Apex Ash Aspen Axis Bark Blaze Blue Bolt Brook Byte Canyon Cedar Chime Clay Cliff Cloud Coast Code Coral Cove Creek Dash Dawn Delta Dot Drift Dune Dusk Echo Fern Finch Flint Flow Flux Fog Forest Frost Gale Gear Glen Glow Gold Grove Hill Ice Ink Isle Jade Jet Key Kite Lake Leaf Lens Light Lime Loop Lotus Lynx Mango Mist Moon Moss Muse Neon Night North Oak Orbit Peak Pearl Pine Pixel Plum Pond Pulse Rain Ray Reef Ridge River Rock Rose Rush Sand Sea Shade Silk Sky Snow Sonic Spark Speed Star Stone Storm Sun Surf Swift Terra Tide Torch Trail Tree Vale Wave West Wind Wing Wolf Zen");
+    const calls=words("Arko Bibi Kiko Uki Momo Kiri Roro Vee Milo Yaro Oka Nami Dodo Noa Fizz Lulu Nori Koda Pika Miko Nox Kiwi Fino Pico Tiki Maze Miso Zuri GoGo Nova Ren Rio Koi Luma Echo Remi Dino Ari Skye Mimi Ash Mio Obi Pix Iko Ami");
+    const ends=words("ram ino ani roo iko osi rio ola uki axo ix ie on oki zen avi ilu ava aki ilo era ari iro amo");
+    const initials="ABCDEFGHJKLMNPRSTUVWXYZ";
+    const clean=x=>String(x??"").normalize("NFKC").trim();
+    // Cosmetic variants, digits and separators do not bypass the recent-name filter.
+    const key=x=>clean(x).toLowerCase().replace(/[\s\-_.]/g,"");
+    const stem=x=>key(x).replace(/[0-9]/g,"");
+    const country=p=>clean(p?.country_code).toUpperCase();
+    const archived=words("mia77 nordicfox lukaq nina88 maxbox kira21 leox tara9 janpro sofiq starv26 zoeice almapulse velvet339 gustavdust7 silver403 ella931 novacove2 marccrow emmiowl6 sophiekite ronja17 ivory70 tidelight iriscove maplesnow winter92 ollicomet6 nicotide sagehawk");
+    const usable=x=>typeof x==="string"&&x.length>=2&&x.length<=24&&/^[\p{L}\p{M}\p{N}_.-]+$/u.test(x)&&stem(x)!=="";
+    function sequence(str){
+      // A private, repeatable stream for presentation. Never touch the dice RNG.
       let h=2166136261;
-      for(let i=0;i<seed.length;i++)h=Math.imul(h^seed.charCodeAt(i),16777619);
+      for(let i=0;i<str.length;i++)h=Math.imul(h^str.charCodeAt(i),16777619);
       return n=>{
         h=(h+0x9e3779b9)|0;
-        let x=Math.imul(h^(h>>>16),0x21f0aaad);
-        x=Math.imul(x^(x>>>15),0x735a2d97);
-        return Math.floor((((x^(x>>>15))>>>0)/4294967296)*n);
+        let s=Math.imul(h^(h>>>16),0x21f0aaad);
+        s=Math.imul(s^(s>>>15),0x735a2d97);
+        return Math.floor((((s^(s>>>15))>>>0)/4294967296)*n);
       };
     }
-    return function labelArenaBots(players,matchId){
+    const makeName=(bag,next,style)=>{
+      const pick=arr=>arr[next(arr.length)];
+      const root=pick(bag), place=pick(places), call=pick(calls), initial=pick(initials);
+      const num=String(10+next(90)), join=pick(["",".","_",""]);
+      let tag;
+      switch(style){
+        case 0: tag=root+join+num;break;
+        case 1: tag=place+join+root;break;
+        case 2: tag=root+join+place;break;
+        case 3: tag=root+initial+num;break;
+        case 4: tag=root+join+call;break;
+        case 5: tag=initial+join+root+num;break;
+        case 6: tag=call+join+place;break;
+        case 7: tag=root.toLowerCase()+pick(ends)+num;break;
+        case 8: tag=place+join+pick(places)+(next(2)?num:"");break;
+        case 9: tag=root+join+pick(bag);break;
+        case 10: tag=call+pick(ends)+join+initial;break;
+        case 11: tag=root+join+initial+pick(initials);break;
+      }
+      return {tag:next(4)?tag:tag.toLowerCase(),root:stem(root)};
+    };
+    return function labelArenaBots(players,matchId,options={}){
       const bots=players.filter(p=>p.is_ai).sort((a,b)=>a.seat-b.seat);
       if(!bots.length)return players.slice();
-      const names=new Map(),used=new Set(players.filter(p=>!p.is_ai).map(p=>key(p.nickname)));
-      const roots=new Set();
+      const humans=players.filter(p=>!p.is_ai);
+      const recent=Array.isArray(options?.recent)?options.recent:[];
+      const scheduled=Array.isArray(options?.scheduled)?options.scheduled:[];
+      const reserved=new Set(humans.map(country)),seen=new Set(humans.map(p=>key(p.nickname)));
+      const avoid=new Set([...humans,...recent].map(p=>stem(p?.nickname)));
+      const history=new Set(recent.slice(0,40).map(country));
+      const assigned=new Map();
       for(const p of bots){
-        const next=stream(String(matchId).toLowerCase()+"|"+p.seat);
-        const pick=list=>list[next(list.length)];
-        const pool=local[String(p.country_code||"").toUpperCase()]||stems;
-        let name,root;
-        for(let i=0;i<32;i++){
-          root=pick(next(5)<3?pool:stems);
-          if(roots.has(key(root)))continue;
-          const tail=pick(tails);
-          if(root===tail)continue;
-          const number=String(10+next(90)),letter=pick(letters);
-          const format=next(10);
-          const tag=format<3?tail:format===3?"_"+tail:format===4?tail+(1+next(9)):
-            format===5?number:format===6?"_"+number:format===7?letter+number:
-            format===8?"."+letter+(1+next(9)):String(100+next(900));
-          const candidate=(next(5)===0?root.toLowerCase():root)+tag;
-          if(candidate.length<=14&&!retired.has(key(candidate))&&!used.has(key(candidate))){name=candidate;break;}
-        }
-        if(!name){
-          let i=1;
-          do{name="Vega"+i++;}while(used.has(key(name)));
-        }
-        used.add(key(name));roots.add(key(root));names.set(p.seat,name);
+        // A stored roster takes precedence over history, e.g. after a page reload.
+        const s=scheduled.find(t=>t?.seat===p.seat);
+        if(!s||!usable(s.nickname))continue;
+        const code=country(s);
+        if(!(typeof COUNTRY_CODES==="undefined"?pools.has(code):COUNTRY_CODES.includes(code))||
+           reserved.has(code)||seen.has(key(s.nickname)))continue;
+        assigned.set(p.seat,{nickname:s.nickname,country_code:code});
+        seen.add(key(s.nickname));reserved.add(code);avoid.add(stem(s.nickname));
       }
-      return players.map(p=>p.is_ai?{...p,nickname:names.get(p.seat)}:p);
+      const available=countries.filter(c=>!reserved.has(c)&&!history.has(c));
+      const styles=Array.from({length:12},(_,i)=>i);
+      const roots=new Set();
+      for(const x of archived)avoid.add(stem(x));
+      for(const p of bots){
+        if(assigned.has(p.seat))continue;
+        const next=sequence("LBC-34|"+String(matchId).toLowerCase()+"|"+p.seat);
+        const code=available.splice(next(available.length),1)[0];
+        let nickname;
+        for(let i=0;i<64;i++){
+          const ix=next(styles.length),{tag,root}=makeName(pools.get(code),next,styles[ix]);
+          if(tag.length<5||tag.length>13||seen.has(key(tag))||avoid.has(stem(tag))||roots.has(root)||/^([a-z]{2,})\1$/.test(stem(tag)))continue;
+          styles.splice(ix,1);nickname=tag;roots.add(root);break;
+        }
+        // Even a very long imported history cannot exhaust the name generator.
+        if(!nickname){
+          const base=pools.get(code)[0]+initials[next(initials.length)];
+          let i=next(50000);
+          do{nickname=base+(i++).toString(36);}while(seen.has(key(nickname))||avoid.has(stem(nickname)));
+        }
+        seen.add(key(nickname));avoid.add(stem(nickname));
+        assigned.set(p.seat,{nickname,country_code:code});
+      }
+      return players.map(p=>p.is_ai?{...p,...assigned.get(p.seat)}:p);
     };
   })();
+
+  // Only remember generated computer opponents, never human names or accounts.
+  // Local history is used exclusively when there's a single human viewer.
+  const rosterFor=(()=>{
+    const key="lbc-arena-bots-34";
+    let last=null, history=[];
+    function read(){
+      try{
+        const rows=JSON.parse(localStorage.getItem(key));
+        if(Array.isArray(rows))history=rows.slice(0,200).filter(r=>r&&typeof r.id==="string"&&Array.isArray(r.bots)&&r.bots.length<=5&&r.bots.every(b=>b&&Number.isInteger(b.seat)&&typeof b.nickname==="string"&&typeof b.country_code==="string"));
+      }catch{}
+      return history;
+    }
+    const original="FR FI SE AT ES".split(" ").map(country_code=>({country_code}));
+    return function rosterFor(players,id){
+      if(!id||!players.some(p=>p.is_ai))return players;
+      const signature=JSON.stringify([id,...players.slice().sort((a,b)=>a.seat-b.seat).map(p=>p.is_ai?[p.seat]:[p.seat,p.nickname,p.country_code])]);
+      if(last?.signature===signature){
+        return players.map(p=>p.is_ai?{...p,...last.bySeat.get(p.seat)}:p);
+      }
+      const history=read(), solo=players.filter(p=>!p.is_ai).length===1;
+      const saved=history.find(r=>r.id===id);
+      const recent=history.filter(r=>r.id!==id).flatMap(r=>r.bots).slice(0,200);
+      const labeled=labelArenaBots(players,id,solo
+        ?{scheduled:saved?.bots,recent:[...recent,...original]}
+        :{recent:original});
+      const bots=labeled.filter(p=>p.is_ai).map(({seat,country_code,nickname})=>({seat,country_code,nickname}));
+      last={signature,bySeat:new Map(bots.map(b=>[b.seat,b]))};
+      if(!saved){
+        history.unshift({id,bots});
+        let count=0;
+        history.length=history.filter(r=>{const keep=count<200;count+=r.bots.length;return keep}).length;
+        try{localStorage.setItem(key,JSON.stringify(history))}catch{}
+      }
+      return labeled;
+    };
+  })();
+
   // Distinct speed bands per table; the same bot keeps its style across rounds.
   function tempoFor(bot){
     if(!arena.tempos.has(bot.owner_id)){
@@ -459,7 +617,7 @@
     const panel=document.createElement("section");
     panel.id="arenaPanel"; panel.hidden=true;
     panel.innerHTML=`<div class="v060-arenaHead">
-      <div class="v060-arenaTitle"><b id="arenaTitle"></b><small id="arenaSub"></small></div>
+      <div class="v060-arenaTitle"><div><b id="arenaTitle"></b><span id="lbc-build">v${V}</span></div><small id="arenaSub"></small></div>
       <div class="v060-arenaControls">
         <label><span id="arenaPlayersLabel"></span>
           <select id="arenaPlayerCount"><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></select>
@@ -469,7 +627,6 @@
       </div>
     </div>
     <p id="arenaStatus" class="v060-arenaStatus"></p>
-    <p id="lbc-stat-warning" role="status" hidden></p>
     <div id="arenaMatch" hidden>
       <div class="v060-turnbar">
         <div class="v060-turnwho"><span id="arenaTurnLabel"></span>: <strong id="arenaTurnName">–</strong> · <span id="arenaRoundLabel"></span> <b id="arenaRoundValue">–</b></div>
@@ -833,25 +990,9 @@
     setArenaStatus("");
   }
 
-  function showStatsWarning(){
-    const note=q("lbc-stat-warning");
-    if(!note)return;
-    const owner=arena.players.some(p=>!Object.prototype.hasOwnProperty.call(p,"round_penalties"));
-    note.hidden=!arena.matchId||!(owner||arena.scoreOnly);
-    note.textContent=note.hidden?"":word(
-      "Rezultati se shranjujejo, podatki o menjavah pa niso na voljo. Skrbnik naj preveri posodobitev Supabase v0.6.33.",
-      "Scores are saved, but dice change stats are unavailable. The game host should check the v0.6.33 Supabase update.");
-  }
-  window.addEventListener("lbc-stats-unavailable",e=>{
-    if(arena.matchId && e.detail?.matchId===arena.matchId){
-      arena.scoreOnly=true;
-      showStatsWarning();
-    }
-  });
-
   async function enterMatch(id){
-    arena.scoreOnly=false;
-    q("lbc-stat-warning").hidden=true;
+    switchBook.reset(id);q("arenaFinal").replaceChildren();
+    showMatchFees(null);
     clearInterval(arena.queueTimer);clearInterval(arena.heartbeatTimer);
     arena.queueTimer=arena.heartbeatTimer=null;
     arena.matchId=id;arena.active=true;arena.currentTurnKey=null;arena.submittedTurnKey=null;
@@ -895,8 +1036,8 @@
       if(arena.matchId!==id)return;
       const m=data.match,previous=currentKey();
       if(Number.isFinite(data.offset))arena.serverOffset=data.offset;
-      arena.match=m;arena.players=sortedPlayers(labelArenaBots(data.players,id),m);
-      arena.states=data.states;arena.userId=data.userId;
+      arena.match=m;arena.players=sortedPlayers(rosterFor(data.players,id),m);
+      arena.userId=data.userId;arena.states=switchBook.receive(id,data.states);
       arena.user=arena.players.find(p=>p.owner_id===data.userId);
       if(!arena.user){await exitMatch();return;}
       if(m.status==="abandoned"){
@@ -984,7 +1125,7 @@
       renderWatchState(arena.aiFrame,max,turnKey);
       // The elected human client publishes the bot's actual frame using its existing state row.
       const frame=arena.aiFrame;
-      writes=writes.then(()=>valid()?arena.db.saveState(id,{seat:bot.seat,nickname:bot.nickname,roundNumber:round,openNumbers:frame.open_numbers,changes:frame.changes,diceValues:frame.dice_values,target:frame.target,roundScore:frame.round_score,totalScore:scoreOf(bot),message:"@AI:"+bot.seat+":"+serialFor(frame)+":"+frame.message}):null).catch(console.warn);
+      writes=writes.then(()=>valid()?switchBook.publish(id,{seat:bot.seat,nickname:bot.nickname,roundNumber:round,openNumbers:frame.open_numbers,changes:frame.changes,diceValues:frame.dice_values,target:frame.target,roundScore:frame.round_score,totalScore:scoreOf(bot),message:"@AI:"+bot.seat+":"+serialFor(frame)+":"+frame.message}):null).catch(console.warn);
     };
     const serialFor=f=>f.roll_serial;
     const pause=async ms=>{
@@ -1026,7 +1167,12 @@
         await Promise.race([writes,wait(timedOut?100:350)]);
         if(valid()){
           if(timedOut)await arena.db.forceTimeout(id);
-          else await arena.db.completeAITurn(id,bot.seat,round,open.reduce((x,y)=>x+y,0)+penalty,penalty);
+          else{
+            const score=open.reduce((x,y)=>x+y,0)+penalty;
+            if(DICE_COSTS[changes]===penalty&&(secondsLeft()??0)>0)
+              switchBook.remember(id,bot.seat,round,changes,score);
+            await arena.db.completeAITurn(id,bot.seat,round,score,penalty);
+          }
         }
       }
     }catch(e){
@@ -1037,28 +1183,136 @@
     finally{if(arena.aiGeneration===generation){arena.aiBusy=false;if(arena.matchId===id)await refreshMatch();}}
   }
 
-  // The switch counter resets each round. 0/1/2/3 changes cost 0/2/5/9.
-  // Read each stored round separately. Never infer the count from the match sum
-  // or from s.penalty, which also includes unrelated HARD mistakes.
+  // A score already includes the dice fee and may include other HARD mistakes.
+  // Keep the number of accepted switches for EACH seat/round, never use score
+  // differences, number of dice, or DOM text to guess how many there were.
   const DICE_COSTS=[0,2,5,9];
-  function diceStats(p){
-    const costs=p.round_penalties, scores=p.round_scores;
-    if(!Array.isArray(scores)||!scores.length||!Array.isArray(costs)||costs.length!==scores.length)return null;
-    let changes=0, paid=0;
-    const perRound=[];
-    for(let i=0;i<costs.length;i++){
-      const n=costs[i], count=DICE_COSTS.indexOf(n);
-      if(count<0||!Number.isInteger(scores[i])||n>scores[i])return null;
-      perRound.push(count);
-      changes+=count;
-      paid+=n;
+  const switchBook=(()=>{
+    // Old servers store one live state per human, also used to drive bots.
+    // Carry a compact history in this app's existing frame protocol. The
+    // @AI:seat:serial: prefix remains intact for server timeout validation.
+    // Positions: 6 seats x 7 rounds. "-" is unknown, 0 is an actual zero.
+    const wire=/^(@AI:([1-6]):\d+:)?~M1:([0-3-]{42})~/;
+    const slot=(seat,round)=>(seat-1)*7+round-1;
+    let id=null,entries=new Map();
+    function reset(matchId){id=matchId;entries.clear()}
+    function remember(matchId,seat,round,count,score,local=true){
+      if(id!==matchId||!id||!Number.isInteger(seat)||seat<1||seat>6||
+         !Number.isInteger(round)||round<1||round>7||!Number.isInteger(count)||
+         count<0||count>3||!Number.isInteger(score)||score<DICE_COSTS[count]||score>999)return;
+      const k=slot(seat,round), old=entries.get(k);
+      if(!local&&old?.local&&old.score===score)return;
+      entries.set(k,{count,score,local});
     }
-    return {changes,paid,perRound};
+    function countFor(p,index){
+      const score=p.round_scores?.[index];
+      if(!Number.isInteger(score)||score<0||score>999)return null;
+      const costs=p.round_penalties;
+      if(costs!=null){
+        if(!Array.isArray(costs)||costs.length!==p.round_scores.length)return null;
+        if(costs[index]!=null){
+          const n=DICE_COSTS.indexOf(costs[index]);
+          return n>=0&&costs[index]<=score?n:null;
+        }
+      }
+      const record=entries.get(slot(p.seat,index+1));
+      return arena.matchId===id&&id&&record?.score===score?record.count:null;
+    }
+    function receive(matchId,states){
+      if(id!==matchId)reset(matchId);
+      const leader=aiLeader();
+      return (states||[]).map(st=>{
+        const msg=String(st.message||""), tag=msg.match(wire);
+        if(!tag)return st;
+        const clean={...st,message:(tag[1]||"")+msg.slice(tag[0].length)};
+        const owner=arena.players.find(p=>!p.is_ai&&p.owner_id===st.owner_id);
+        if(!owner||st.match_id&&st.match_id!==id||!Number.isInteger(st.round_number)||
+           st.round_number<1||st.round_number>arena.match.rounds)return clean;
+        const actor=tag[2]?Number(tag[2]):owner.seat;
+        // Never allow a spectator to provide a different human's changes.
+        // Old drivers retain data for earlier bots only after leaving.
+        const driver=owner===leader||((owner.left_at||owner.status==="abandoned")&&
+          (!leader||owner.seat<leader.seat));
+        if(tag[2]&&(!driver||!arena.players.some(p=>p.is_ai&&p.seat===actor)))return clean;
+        for(const p of arena.players){
+          if(p.is_ai?!driver:p!==owner)continue;
+          const scores=p.round_scores||[];
+          for(let i=0;i<Math.min(st.round_number,scores.length,7);i++){
+            const digit=tag[3][slot(p.seat,i+1)];
+            if(digit==="-")continue;
+            if(i+1===st.round_number){
+              // A stale pre-finish board is not evidence of the final count.
+              if(p.seat===actor){if(st.round_score!==scores[i])continue}
+              else if(arena.match.turn_order?.indexOf(p.seat)>=arena.match.turn_order?.indexOf(actor))continue;
+            }
+            remember(matchId,p.seat,i+1,Number(digit),scores[i],false);
+          }
+        }
+        return clean;
+      });
+    }
+    function publish(matchId,frame){
+      if(id!==matchId||arena.matchId!==id||!arena.db)return Promise.resolve(false);
+      const history=Array(42).fill("-"),driver=aiLeader()?.owner_id===arena.userId;
+      for(const p of arena.players){
+        if(p.is_ai?!driver:p.owner_id!==arena.userId)continue;
+        (p.round_scores||[]).slice(0,7).forEach((_,i)=>{
+          const c=countFor(p,i);
+          if(c!=null)history[slot(p.seat,i+1)]=String(c);
+        });
+      }
+      const n=frame.changes;
+      if(Number.isInteger(n)&&n>=0&&n<=3)history[slot(frame.seat,frame.roundNumber)]=String(n);
+      const msg=String(frame.message||"");
+      const prefix=msg.match(/^@AI:[1-6]:\d+:/)?.[0]||"";
+      const message=prefix+"~M1:"+history.join("")+"~"+msg.slice(prefix.length);
+      return arena.db.saveState(matchId,{...frame,message});
+    }
+    return {reset,receive,publish,remember,countFor};
+  })();
+  function diceStats(p){
+    const scores=p?.round_scores;
+    if(!Array.isArray(scores)||!scores.length)return null;
+    const perRound=Array.from(scores,(_,i)=>switchBook.countFor(p,i));
+    if(perRound.some(n=>n==null))return null;
+    return {perRound,changes:perRound.reduce((s,n)=>s+n,0),paid:perRound.reduce((s,n)=>s+DICE_COSTS[n],0)};
   }
 
+  // At the end, switch the strip from core's last-round fee to match totals.
+  function showMatchFees(p){
+    const strip=q("lbc-match-fees"),single=q("penalty")?.parentElement;
+    if(!strip||!single)return;
+    single.hidden=!!p;strip.hidden=!p;
+    if(!p)return;
+    const totals=diceStats(p);
+    strip.textContent=word("Menjave","Changes")+" "+(totals?.changes??"–")+" · "+
+      word("Pribitek","Penalty")+" "+(totals?(totals.paid?"+"+totals.paid:"0"):"–");
+  }
+
+  function renderFeeBreakdown(el,ranked,rounds){
+    const wasOpen=!!el.querySelector("#lbc-breakdown[open]");
+    const panel=document.createElement("details");
+    panel.id="lbc-breakdown";
+    panel.open=wasOpen;
+    const people=ranked.map(({p})=>{
+      const rs=p.round_scores||[];
+      const cells=Array.from({length:rounds},(_,i)=>{
+        const n=i<rs.length?switchBook.countFor(p,i):null;
+        const fee=n==null?"–":n?"+"+DICE_COSTS[n]:"0";
+        return '<li'+(n?' class="lbc-changed"':'')+'><span>R'+(i+1)+'</span><b>'+
+          (n==null?'–':n+'×')+'</b><span>'+fee+'</span></li>';
+      }).join("");
+      return '<section><h4>'+esc(p.nickname)+(p.owner_id===arena.userId?" · "+esc(tx("you")):"")+'</h4>'+
+        '<ol style="--n:'+rounds+'">'+cells+'</ol></section>';
+    }).join("");
+    panel.innerHTML='<summary>'+word("Menjave po rundah","Changes by round")+'</summary>'+
+      '<p>'+word("Pri vsaki rundi sta prikazana število menjav in pribitek v točkah.","Each round shows the number of dice changes and their cost in points.")+'</p>'+people;
+    return panel;
+  }
   function renderFinal(){
     const m=arena.match, el=q("arenaFinal"); if(!m||m.status!=="finished"||!el)return;
     const check=finalIntegrity(arena.players,m);
+    showMatchFees(arena.user);
     const ranked=check.ok?rankPlayers(arena.players,m.rounds):arena.players.slice().sort((a,b)=>Number(a.status==="abandoned")-Number(b.status==="abandoned")||a.seat-b.seat).map(p=>({p,eligible:completedRounds(p,m.rounds)&&p.status!=="abandoned",rank:null}));
     const winners=check.ok?ranked.filter(x=>x.rank===1):[];
     el.hidden=false;
@@ -1079,9 +1333,11 @@
       const cells=Array.from({length:m.rounds},(_,i)=>'<td class="lbc-round" data-col="R'+(i+1)+'">'+esc(rs[i]??"–")+'</td>').join("");
       return '<tr class="'+(rank===1?"v0622-winnerRow":"")+'"><td>'+ (rank??"–")+'</td><th scope="row">'+playerLabel(p)+(eligible?"":'<small> '+(p.status==="abandoned"?word("Odstopil","Withdrawn"):word("Manjkajo runde","Missing rounds"))+'</small>')+'</th>'+cells+countCell+costCell+'<td data-col="'+word("Runde","Rounds")+'">'+esc(rs.length)+'/'+m.rounds+'</td><td data-col="'+word("Ničle","Zeros")+'">'+esc(rs.filter(x=>x===0).length)+'</td><td data-col="'+word("Skupaj","Total")+'"><strong>'+esc(scoreOf(p))+'</strong></td></tr>';
     }).join("");
+    const breakdown=renderFeeBreakdown(el,ranked,m.rounds);
     el.innerHTML='<div class="v0622-victory"><div class="v0622-trophy">'+(check.ok?"🏆":"⚠")+'</div><div class="v0622-victoryLabel">'+(!check.ok?word("NEPOPOLNA TEKMA – ZMAGOVALEC NI POTRJEN","INCOMPLETE MATCH – NO CONFIRMED WINNER"):winners.length>1?word("DELJENO PRVO MESTO","JOINT WINNERS"):winners.length?word("ZMAGOVALEC","WINNER"):word("TEKMA KONČANA","MATCH FINISHED"))+'</div><h2>'+winners.map(x=>playerLabel(x.p)).join(' · ')+'</h2>'+(winners.length?'<strong class="v0622-victoryScore">'+scoreOf(winners[0].p)+' '+word("točk","points")+'</strong>':'')+'</div><div class="v0622-tableWrap"><table class="v0622-table" aria-describedby="lbc-cost-note" data-rounds="'+Number(m.rounds)+'"><caption>'+(check.ok?word("Končni vrstni red · manj točk je bolje","Final standings · lower is better"):word("Začasni rezultati · manjkajo neodigrane runde","Provisional scores · unplayed rounds missing"))+'</caption><thead><tr><th>#</th><th>'+word("Igralec","Player")+'</th>'+cols+'<th scope="col">'+countLabel+'</th><th scope="col">'+penaltyLabel+'</th><th>'+word("Runde","Rounds")+'</th><th>'+word("Ničle","Zeros")+'</th><th>'+word("Skupaj","Total")+'</th></tr></thead><tbody>'+rows+'</tbody></table></div>'+
-      '<p id="lbc-cost-note">'+word("Menjave in pribitek veljajo za celo tekmo. Pribitek za menjave kock je že vštet v rezultate rund.","Changes and penalties cover the whole match. Dice change penalties are already included in the round scores.")+
+      '<p id="lbc-cost-note">'+word("Menjave in pribitek so sešteti za celo tekmo. Točke za menjave so že vštete v rezultate rund.","Changes and penalties cover the whole match. Dice change penalties are already included in the round scores.")+
       (missingCost?' <span>– = '+unavailable.toLowerCase()+'</span>':'')+'</p>';
+    el.appendChild(breakdown);
     if(arena.celebratedMatch!==arena.matchId){if(check.ok)arena.celebratedMatch=arena.matchId;
       if(winners.length&&!matchMedia("(prefers-reduced-motion: reduce)").matches){
         for(let i=0;i<42;i++){const c=document.createElement("i");c.className="v0622-goldConfetti";c.style.left=Math.random()*100+"vw";c.style.background=["#fff0a0","#e8b447","#c78c21","#fff8d3"][i%4];c.style.animationDelay=Math.random()*0.9+"s";document.body.appendChild(c);setTimeout(()=>c.remove(),4200);}
@@ -1187,7 +1443,6 @@
 
   function renderArena(){
     const m=arena.match;if(!m)return;
-    showStatsWarning();
     const current=arena.players.find(p=>p.seat===m.current_seat);
     q("arenaTurnName").innerHTML=m.status==="playing"&&current?playerLabel(current):"–";
     window.LBCArenaV060.updateHint?.();
@@ -1331,6 +1586,16 @@
     arena.submittedTurnKey=turn.key;
     disableCoreForSpectator();
     try{
+      // Send the final, exact board before commit. Order after earlier frames.
+      // Bound the wait and never hold up a deadline or resubmit because of stats.
+      if(!turn.published&&(secondsLeft()??0)>0){
+        turn.published=true;
+        arena.frameWrites=arena.frameWrites.then(()=>arena.pending===turn&&turn.key===currentKey()
+          ?switchBook.publish(turn.id,turn.frame):false).catch(console.warn);
+        await Promise.race([arena.frameWrites,wait(clamp((secondsLeft()-.45)*1000,0,350))]);
+      }
+      if(arena.pending!==turn||turn.key!==currentKey())return;
+      if((secondsLeft()??0)>0)switchBook.remember(turn.id,turn.frame.seat,turn.round,turn.frame.changes,turn.score);
       await arena.db.completeTurn(turn.id,turn.round,turn.score,turn.penalty);
       if(turn.id!==arena.matchId)return;
       await refreshMatch();
@@ -1362,7 +1627,7 @@
       roundScore,totalScore,message:q("message")?.textContent||""
     };
     arena.frameWrites=arena.frameWrites.then(()=>id===arena.matchId&&key===currentKey()?
-      arena.db.saveState(id,frame):null).catch(console.warn);
+      switchBook.publish(id,frame):null).catch(console.warn);
   }
 
   function scheduleSnapshot(){
@@ -1425,7 +1690,11 @@
           if(arena.active && arena.myTurn && after>before){
             q("next").hidden=true;q("new").disabled=true;lockArena(true);
             arena.pending={id:arena.matchId,key:arena.currentTurnKey,round:arena.match.current_round,
-              score:Number(s.results[before]),penalty:DICE_COSTS[s.switches]??null};
+              score:Number(s.results[before]),penalty:DICE_COSTS[s.switches]??null,
+              frame:{seat:arena.user.seat,changes:s.switches,roundNumber:arena.match.current_round,
+                openNumbers:[...s.open],diceValues:[...arena.lastDice],target:null,
+                roundScore:Number(s.results[before]),totalScore:s.results.reduce((x,y)=>x+y,0),
+                message:word("Runda končana","Round complete")}};
             submitTurnFromCore();
           }
           // A round is not a completed match. Count only the final result.
@@ -1495,7 +1764,7 @@
     arena.channel=null;arena.matchId=null;arena.match=null;arena.players=[];arena.states=[];
     window.LBCArenaV060.updateHint?.();
     arena.myTurn=false;arena.active=false;arena.currentTurnKey=null;arena.submittedTurnKey=null;arena.aiTurnKey=null;arena.aiBusy=false;
-    q("lbc-stat-warning").hidden=true;arena.scoreOnly=false;
+    switchBook.reset(null);showMatchFees(null);
     q("arenaMatch").hidden=true;q("arenaWatch").hidden=true;q("arenaFinal").hidden=true;q("arenaCountry").disabled=arena.permanent&&knownCountry(arena.account);q("arenaFind").disabled=false;q("arenaCancel").hidden=true;
     ["name","mode","rounds","persona","playMode"].forEach(id=>{const el=q(id);if(el)el.disabled=false});
     q("arenaCancel").textContent=tx("cancel");
@@ -1580,7 +1849,7 @@
     q("lang")?.addEventListener("change",()=>{setTimeout(()=>{translateV060();loadCommunity();if(arena.match){renderArena();renderFinal();}},0)});
 
     window.addEventListener("beforeunload",()=>{
-      if(arena.matchId && arena.myTurn && arena.match?.status==="playing") arena.db?.saveState(arena.matchId,{
+      if(arena.matchId && arena.myTurn && arena.match?.status==="playing") switchBook.publish(arena.matchId,{
         seat:arena.user?.seat,changes:s.switches,nickname:nick(),roundNumber:arena.match?.current_round||1,
         openNumbers:[...document.querySelectorAll("#tiles .tile.open")].map(x=>+x.textContent),
         diceValues:q("dice")?.children.length?arena.lastDice:[],target:null,roundScore:+q("score")?.textContent||0,totalScore:+q("total")?.textContent||0,message:""

@@ -504,9 +504,7 @@
   .v0622-victory h2{line-height:1.25}
 }
 
-/* Arena 0.6.33 · Keep matching stats on one line. */
-#lbc-stat-warning{background:#332343;border:1px solid #aa7740;border-radius:10px;padding:.7rem .8rem;font-size:.88rem;line-height:1.45;color:#ffe8b1}
-#lbc-stat-warning[hidden]{display:none}
+/* Arena 0.6.34 · Keep matching stats on one line. */
 #lbc-cost-note{margin:10px 0 0;color:#eadcf4;font-size:.81rem;line-height:1.45}
 #lbc-cost-note span{display:inline-block}
 .v0622-table .lbc-used{font-weight:750;color:#ffe08b}
@@ -533,3 +531,17 @@
   .v0622-table tbody td[data-col]::before{font-size:.65rem}
   .v0622-table tbody tr td.lbc-round[data-col]:not(:last-child){font-size:.77rem}
 }
+
+.strip>span[hidden]{display:none!important}
+#lbc-match-fees{font-weight:700;color:#ffdf91;font-variant-numeric:tabular-nums}
+#lbc-build{display:inline-block;font-size:.73rem;font-weight:600;letter-spacing:.03em;margin-inline-start:.6em;color:#d4bee7}
+#lbc-breakdown{background:#160d25aa;border:1px solid #88649a;border-radius:12px;margin-top:12px;line-height:1.4;color:#fff4de}
+#lbc-breakdown summary{color:#ffdc91;cursor:pointer;padding:12px;font-weight:700;font-size:.94rem}
+#lbc-breakdown summary:focus-visible{outline:2px solid #ffe4a8;border-radius:11px}
+#lbc-breakdown p{margin:0 12px 8px;font-size:.8rem;color:#decee8}
+#lbc-breakdown section{background:none;border:0;border-top:1px solid #d6aae336;padding:9px 0 11px;margin:0 8px;border-radius:0}
+#lbc-breakdown h4{margin:0 4px 7px;font:700 .88rem/1.26 system-ui,sans-serif;overflow-wrap:anywhere}
+#lbc-breakdown ol{display:grid;grid-template-columns:repeat(var(--n), minmax(0,1fr));gap:3px;list-style:none;padding:0;margin:0;max-width:calc(var(--n)*6rem)}
+#lbc-breakdown li{padding:5px 0;display:grid;gap:2px;justify-items:center;min-width:0;background:#ffffff09;color:#decee8;border-radius:6px;font-size:.83rem;font-variant-numeric:tabular-nums}
+#lbc-breakdown li span:first-child{font-size:.71rem;color:#decee8}
+#lbc-breakdown li.lbc-changed{color:#ffda8b;background:#ffca511c}
