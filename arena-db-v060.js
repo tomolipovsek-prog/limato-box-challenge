@@ -1,4 +1,4 @@
-// LiMATO Box Challenge v0.6.27 — Arena/Supabase data layer.
+// LiMATO Box Challenge v0.6.33 — Arena/Supabase data layer.
 // Uses its own persisted auth storage so the proven v0.5 Invite Room remains untouched.
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
@@ -206,6 +206,7 @@ async function unsubscribe(channel){
 async function saveState(matchId, snapshot){
   const payload={
     round_number:Number(snapshot.roundNumber)||1,
+    dice_changes:Number.isInteger(snapshot.changes)?snapshot.changes:null,
     open_numbers:Array.isArray(snapshot.openNumbers)?snapshot.openNumbers:[],
     dice_values:Array.isArray(snapshot.diceValues)?snapshot.diceValues:[],
     target:Number.isFinite(snapshot.target)?snapshot.target:null,
@@ -231,6 +232,8 @@ async function commitRound(matchId,seat,roundNumber,roundScore,penalty){
     ...args,p_seat:seat===null?null:Number(seat),p_penalty:penalty??null
   });
   if(result.error?.code==="PGRST202"){
+    // A rollout must not strand an active match. Tell players if only scores can be saved.
+    window.dispatchEvent(new CustomEvent("lbc-stats-unavailable",{detail:{matchId}}));
     result=await sb.rpc(seat===null?"lbc_arena_complete_turn":"lbc_arena_complete_ai_turn",args);
   }
   if(result.error)throw result.error;

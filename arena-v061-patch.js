@@ -1,4 +1,4 @@
-/* LiMATO Box Challenge v0.6.32 — Turn & Timer UI patch
+/* LiMATO Box Challenge v0.6.33 — Turn & Timer UI patch
    Additive patch: v0.6.0 core/Arena remains intact.
    Server-side ordering and timers are implemented by 01-ARENA-v0625.sql.
 */
@@ -35,9 +35,9 @@
   }
 
   function updateVersion(){
-    document.title="LiMATO Box Challenge v0.6.32";
+    document.title="LiMATO Box Challenge v0.6.33";
     const sub=document.querySelector(".brandWrap p");
-    if(sub) sub.textContent="Arena Beta v0.6.32";
+    if(sub) sub.textContent="Arena Beta v0.6.33";
   }
 
   function addArenaHint(){

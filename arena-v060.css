@@ -483,7 +483,7 @@
 #arenaPanel,#arenaMatch,#arenaFinal{min-width:0;max-width:100%}
 
 /* Scores stay visible on narrow phones, including 7-round matches. */
-@media(max-width:740px){
+@media(max-width:850px){
   #arenaFinal{padding:10px}
   .v0622-tableWrap .v0622-table,.v0622-table caption,.v0622-table tbody{display:block;width:100%;min-width:0}
   .v0622-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
@@ -504,27 +504,32 @@
   .v0622-victory h2{line-height:1.25}
 }
 
-/* Final standings, v0.6.32. Keep all rounds together, then the three stats. */
+/* Arena 0.6.33 · Keep matching stats on one line. */
+#lbc-stat-warning{background:#332343;border:1px solid #aa7740;border-radius:10px;padding:.7rem .8rem;font-size:.88rem;line-height:1.45;color:#ffe8b1}
+#lbc-stat-warning[hidden]{display:none}
 #lbc-cost-note{margin:10px 0 0;color:#eadcf4;font-size:.81rem;line-height:1.45}
 #lbc-cost-note span{display:inline-block}
-.v0622-table .lbc-cost{font-variant-numeric:tabular-nums}
+.v0622-table .lbc-used{font-weight:750;color:#ffe08b}
 .v0622-table .lbc-paid{font-weight:750;color:#ffe08b;background:#ffca511c;border:1px solid #ffd67561;border-radius:6px;padding:1px .4em}
-@media(min-width:741px) and (max-width:950px){
-  .v0622-table th,.v0622-table td{padding:8px 5px}
+@media(min-width:851px) and (max-width:1090px){
+  .v0622-table th,.v0622-table td{padding:8px 4px}
   .v0622-table th[scope="row"]{min-width:94px;overflow-wrap:anywhere}
 }
-@media(max-width:740px){
+@media(max-width:850px){
   .v0622-table[data-rounds="3"]{--lbc-rounds:3}
   .v0622-table[data-rounds="5"]{--lbc-rounds:5}
   .v0622-table[data-rounds="7"]{--lbc-rounds:7}
-  .v0622-table tbody tr td[data-col]:not(:last-child){padding:1px 0}
-  .v0622-table tbody td[data-col]::before{margin-bottom:4px}
-  .v0622-table tbody tr td.lbc-cost[data-col]{min-width:4em}
+  .v0622-table tbody tr td[data-col]:not(:last-child){padding:1px 0;font-size:.85rem}
+  .v0622-table tbody td[data-col]::before{margin-bottom:4px;font-size:.71rem}
   #lbc-cost-note{font-size:.77rem}
 }
-@media(max-width:345px){
+@media(max-width:590px){
   .v0622-table tbody tr td.lbc-round[data-col]:not(:last-child){flex:1 0 calc(100% / var(--lbc-rounds) - 5px)}
+  .v0622-table tbody tr td:not(.lbc-round)[data-col]:not(:last-child){flex:1 0 calc(25% - 5px)}
+  .v0622-table tbody tr td.lbc-round{color:#f7ecff}
+  .v0622-table tbody tr td.lbc-switches::before,.v0622-table tbody tr td.lbc-cost::before{color:#ffe0a2}
 }
-@media(max-width:480px){
-  .v0622-table:not([data-rounds="3"]) tbody tr td.lbc-round[data-col]:not(:last-child){flex:1 0 calc(100% / var(--lbc-rounds) - 5px)}
+@media(max-width:350px){
+  .v0622-table tbody td[data-col]::before{font-size:.65rem}
+  .v0622-table tbody tr td.lbc-round[data-col]:not(:last-child){font-size:.77rem}
 }
