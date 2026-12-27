@@ -503,3 +503,28 @@
   .v0622-table caption{font-size:.87rem}
   .v0622-victory h2{line-height:1.25}
 }
+
+/* Final standings, v0.6.32. Keep all rounds together, then the three stats. */
+#lbc-cost-note{margin:10px 0 0;color:#eadcf4;font-size:.81rem;line-height:1.45}
+#lbc-cost-note span{display:inline-block}
+.v0622-table .lbc-cost{font-variant-numeric:tabular-nums}
+.v0622-table .lbc-paid{font-weight:750;color:#ffe08b;background:#ffca511c;border:1px solid #ffd67561;border-radius:6px;padding:1px .4em}
+@media(min-width:741px) and (max-width:950px){
+  .v0622-table th,.v0622-table td{padding:8px 5px}
+  .v0622-table th[scope="row"]{min-width:94px;overflow-wrap:anywhere}
+}
+@media(max-width:740px){
+  .v0622-table[data-rounds="3"]{--lbc-rounds:3}
+  .v0622-table[data-rounds="5"]{--lbc-rounds:5}
+  .v0622-table[data-rounds="7"]{--lbc-rounds:7}
+  .v0622-table tbody tr td[data-col]:not(:last-child){padding:1px 0}
+  .v0622-table tbody td[data-col]::before{margin-bottom:4px}
+  .v0622-table tbody tr td.lbc-cost[data-col]{min-width:4em}
+  #lbc-cost-note{font-size:.77rem}
+}
+@media(max-width:345px){
+  .v0622-table tbody tr td.lbc-round[data-col]:not(:last-child){flex:1 0 calc(100% / var(--lbc-rounds) - 5px)}
+}
+@media(max-width:480px){
+  .v0622-table:not([data-rounds="3"]) tbody tr td.lbc-round[data-col]:not(:last-child){flex:1 0 calc(100% / var(--lbc-rounds) - 5px)}
+}

@@ -221,14 +221,24 @@ async function saveState(matchId, snapshot){
 }
 
 
-async function completeTurn(matchId, roundNumber, roundScore){
-  const {data,error}=await sb.rpc("lbc_arena_complete_turn",{
-    p_match_id:matchId,
-    p_round_number:Number(roundNumber),
-    p_round_score:Number(roundScore)
+// Send the inclusive score and the dice-change part in one guarded transaction.
+// A missing v0.6.32 RPC during rollout can safely use the original endpoint.
+// A connection failure does NOT prove that the server rejected the first call.
+async function commitRound(matchId,seat,roundNumber,roundScore,penalty){
+  const args={p_match_id:matchId,p_round_number:Number(roundNumber),p_round_score:Number(roundScore)};
+  if(seat!==null)args.p_seat=Number(seat);
+  let result=await sb.rpc("lbc_arena_complete_v0632",{
+    ...args,p_seat:seat===null?null:Number(seat),p_penalty:penalty??null
   });
-  if(error) throw error;
-  return Array.isArray(data)?data[0]:data;
+  if(result.error?.code==="PGRST202"){
+    result=await sb.rpc(seat===null?"lbc_arena_complete_turn":"lbc_arena_complete_ai_turn",args);
+  }
+  if(result.error)throw result.error;
+  return Array.isArray(result.data)?result.data[0]:result.data;
+}
+
+function completeTurn(matchId,roundNumber,roundScore,penalty){
+  return commitRound(matchId,null,roundNumber,roundScore,penalty);
 }
 
 async function forceTimeout(matchId){
@@ -250,13 +260,8 @@ async function tryFillAI(){
   return row||null;
 }
 
-async function completeAITurn(matchId, seat, roundNumber, roundScore){
-  const {data,error}=await sb.rpc("lbc_arena_complete_ai_turn",{
-    p_match_id:matchId,p_seat:Number(seat),
-    p_round_number:Number(roundNumber),p_round_score:Number(roundScore)
-  });
-  if(error) throw error;
-  return Array.isArray(data)?data[0]:data;
+function completeAITurn(matchId,seat,roundNumber,roundScore,penalty){
+  return commitRound(matchId,seat,roundNumber,roundScore,penalty);
 }
 
 async function loadCommunityComments(language){

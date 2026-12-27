@@ -3,7 +3,7 @@
 (function(){
   "use strict";
 
-  const V="0.6.31";
+  const V="0.6.32";
   const TRIAL_LIMIT=7;
   const TIME_BY_BOX={9:40,12:45,15:50,18:60};
   const LS={
@@ -1006,7 +1006,7 @@
         await Promise.race([writes,wait(timedOut?100:350)]);
         if(valid()){
           if(timedOut)await arena.db.forceTimeout(id);
-          else await arena.db.completeAITurn(id,bot.seat,round,open.reduce((x,y)=>x+y,0)+penalty);
+          else await arena.db.completeAITurn(id,bot.seat,round,open.reduce((x,y)=>x+y,0)+penalty,penalty);
         }
       }
     }catch(e){
@@ -1017,6 +1017,20 @@
     finally{if(arena.aiGeneration===generation){arena.aiBusy=false;if(arena.matchId===id)await refreshMatch();}}
   }
 
+  // The R columns already include dice changes. Do not feed this display-only
+  // value back into scoreOf, the winner selection, or the zero-round count.
+  function dicePenalty(p){
+    const costs=p.round_penalties, scores=p.round_scores;
+    if(!Array.isArray(scores)||!scores.length||!Array.isArray(costs)||costs.length!==scores.length)return null;
+    let total=0;
+    for(let i=0;i<costs.length;i++){
+      const n=costs[i];
+      if(![0,2,5,9].includes(n)||!Number.isInteger(scores[i])||n>scores[i])return null;
+      total+=n;
+    }
+    return total;
+  }
+
   function renderFinal(){
     const m=arena.match, el=q("arenaFinal"); if(!m||m.status!=="finished"||!el)return;
     const check=finalIntegrity(arena.players,m);
@@ -1024,12 +1038,22 @@
     const winners=check.ok?ranked.filter(x=>x.rank===1):[];
     el.hidden=false;
     const cols=Array.from({length:m.rounds},(_,i)=>'<th scope="col">R'+(i+1)+'</th>').join("");
+    const penaltyLabel=word("Pribitek","Penalty");
+    const unavailable=word("Ni podatka o pribitku","Penalty unavailable");
+    let missingCost=false;
     const rows=ranked.map(({p,rank,eligible})=>{
       const rs=p.round_scores||[];
-      const cells=Array.from({length:m.rounds},(_,i)=>'<td data-col="R'+(i+1)+'">'+esc(rs[i]??"–")+'</td>').join("");
-      return '<tr class="'+(rank===1?"v0622-winnerRow":"")+'"><td>'+ (rank??"–")+'</td><th scope="row">'+playerLabel(p)+(eligible?"":'<small> '+(p.status==="abandoned"?word("Odstopil","Withdrawn"):word("Manjkajo runde","Missing rounds"))+'</small>')+'</th>'+cells+'<td data-col="'+word("Runde","Rounds")+'">'+esc(rs.length)+'/'+m.rounds+'</td><td data-col="'+word("Ničle","Zeros")+'">'+esc(rs.filter(x=>x===0).length)+'</td><td data-col="'+word("Skupaj","Total")+'"><strong>'+esc(scoreOf(p))+'</strong></td></tr>';
+      const paid=dicePenalty(p);
+      if(paid===null)missingCost=true;
+      const details=paid===null?unavailable:p.round_penalties.map((v,i)=>'R'+(i+1)+' '+(v?'+'+v:'0')).join(' · ');
+      const costCell='<td class="lbc-cost" data-col="'+penaltyLabel+'" title="'+esc(details)+'">'+
+        '<span class="'+(paid>0?'lbc-paid':'lbc-neutral')+'">'+(paid===null?'–':paid>0?'+'+paid:'0')+'</span></td>';
+      const cells=Array.from({length:m.rounds},(_,i)=>'<td class="lbc-round" data-col="R'+(i+1)+'">'+esc(rs[i]??"–")+'</td>').join("");
+      return '<tr class="'+(rank===1?"v0622-winnerRow":"")+'"><td>'+ (rank??"–")+'</td><th scope="row">'+playerLabel(p)+(eligible?"":'<small> '+(p.status==="abandoned"?word("Odstopil","Withdrawn"):word("Manjkajo runde","Missing rounds"))+'</small>')+'</th>'+cells+costCell+'<td data-col="'+word("Runde","Rounds")+'">'+esc(rs.length)+'/'+m.rounds+'</td><td data-col="'+word("Ničle","Zeros")+'">'+esc(rs.filter(x=>x===0).length)+'</td><td data-col="'+word("Skupaj","Total")+'"><strong>'+esc(scoreOf(p))+'</strong></td></tr>';
     }).join("");
-    el.innerHTML='<div class="v0622-victory"><div class="v0622-trophy">'+(check.ok?"🏆":"⚠")+'</div><div class="v0622-victoryLabel">'+(!check.ok?word("NEPOPOLNA TEKMA – ZMAGOVALEC NI POTRJEN","INCOMPLETE MATCH – NO CONFIRMED WINNER"):winners.length>1?word("DELJENO PRVO MESTO","JOINT WINNERS"):winners.length?word("ZMAGOVALEC","WINNER"):word("TEKMA KONČANA","MATCH FINISHED"))+'</div><h2>'+winners.map(x=>playerLabel(x.p)).join(' · ')+'</h2>'+(winners.length?'<strong class="v0622-victoryScore">'+scoreOf(winners[0].p)+' '+word("točk","points")+'</strong>':'')+'</div><div class="v0622-tableWrap"><table class="v0622-table"><caption>'+(check.ok?word("Končni vrstni red · manj točk je bolje","Final standings · lower is better"):word("Začasni rezultati · manjkajo neodigrane runde","Provisional scores · unplayed rounds missing"))+'</caption><thead><tr><th>#</th><th>'+word("Igralec","Player")+'</th>'+cols+'<th>'+word("Runde","Rounds")+'</th><th>'+word("Ničle","Zeros")+'</th><th>'+word("Skupaj","Total")+'</th></tr></thead><tbody>'+rows+'</tbody></table></div>';
+    el.innerHTML='<div class="v0622-victory"><div class="v0622-trophy">'+(check.ok?"🏆":"⚠")+'</div><div class="v0622-victoryLabel">'+(!check.ok?word("NEPOPOLNA TEKMA – ZMAGOVALEC NI POTRJEN","INCOMPLETE MATCH – NO CONFIRMED WINNER"):winners.length>1?word("DELJENO PRVO MESTO","JOINT WINNERS"):winners.length?word("ZMAGOVALEC","WINNER"):word("TEKMA KONČANA","MATCH FINISHED"))+'</div><h2>'+winners.map(x=>playerLabel(x.p)).join(' · ')+'</h2>'+(winners.length?'<strong class="v0622-victoryScore">'+scoreOf(winners[0].p)+' '+word("točk","points")+'</strong>':'')+'</div><div class="v0622-tableWrap"><table class="v0622-table" aria-describedby="lbc-cost-note" data-rounds="'+Number(m.rounds)+'"><caption>'+(check.ok?word("Končni vrstni red · manj točk je bolje","Final standings · lower is better"):word("Začasni rezultati · manjkajo neodigrane runde","Provisional scores · unplayed rounds missing"))+'</caption><thead><tr><th>#</th><th>'+word("Igralec","Player")+'</th>'+cols+'<th scope="col">'+penaltyLabel+'</th><th>'+word("Runde","Rounds")+'</th><th>'+word("Ničle","Zeros")+'</th><th>'+word("Skupaj","Total")+'</th></tr></thead><tbody>'+rows+'</tbody></table></div>'+
+      '<p id="lbc-cost-note">'+word("Pribitek za menjave kock je že vštet v rezultate rund.","Dice change penalties are already included in the round scores.")+
+      (missingCost?' <span>– = '+unavailable.toLowerCase()+'</span>':'')+'</p>';
     if(arena.celebratedMatch!==arena.matchId){if(check.ok)arena.celebratedMatch=arena.matchId;
       if(winners.length&&!matchMedia("(prefers-reduced-motion: reduce)").matches){
         for(let i=0;i<42;i++){const c=document.createElement("i");c.className="v0622-goldConfetti";c.style.left=Math.random()*100+"vw";c.style.background=["#fff0a0","#e8b447","#c78c21","#fff8d3"][i%4];c.style.animationDelay=Math.random()*0.9+"s";document.body.appendChild(c);setTimeout(()=>c.remove(),4200);}
@@ -1278,7 +1302,7 @@
     arena.submittedTurnKey=turn.key;
     disableCoreForSpectator();
     try{
-      await arena.db.completeTurn(turn.id,turn.round,turn.score);
+      await arena.db.completeTurn(turn.id,turn.round,turn.score,turn.penalty);
       if(turn.id!==arena.matchId)return;
       await refreshMatch();
     }catch(e){
@@ -1372,7 +1396,7 @@
           if(arena.active && arena.myTurn && after>before){
             q("next").hidden=true;q("new").disabled=true;lockArena(true);
             arena.pending={id:arena.matchId,key:arena.currentTurnKey,round:arena.match.current_round,
-              score:Number(s.results[before])};
+              score:Number(s.results[before]),penalty:s.penalty};
             submitTurnFromCore();
           }
           // A round is not a completed match. Count only the final result.
