@@ -3,7 +3,7 @@
 (function(){
   "use strict";
 
-  const V="0.6.37";
+  const V="0.6.38";
   const TRIAL_LIMIT=7;
   const TIME_BY_BOX={9:40,12:45,15:50,18:60};
   const LS={

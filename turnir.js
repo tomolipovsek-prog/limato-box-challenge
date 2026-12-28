@@ -57,7 +57,7 @@
         let nick = pool.names.pop();
         while (nick && used.has(nick.toLowerCase())) nick = pool.names.pop();
         if (!nick) continue;
-        players.push({id:players.length + 1, name:nick, country:pool.code, bot:true});
+        players.push({id:players.length + 1, name:nick, country:pool.code, bot:true, ai:true});
         used.add(nick.toLowerCase());
         if (players.length === size) return players;
       }
@@ -107,42 +107,6 @@
     return gain;
   }
 
-  // Seats differ in how readily they pay for a switch and how heavily they
-  // favour high tiles. Neither choice uses the opponent's score or future dice.
-  function playBot(box, seat) {
-    const margin = (seat % 7) * .19;
-    const weight = .06 + (seat % 5) * .04;
-    const full = (1 << box) - 1;
-    let open = full, score = box * (box + 1) / 2, dice = startDice[box], changes = 0;
-    while (open) {
-      if (open !== full && changes < 3) {
-        const sums = possible(open);
-        const gain = expected(sums, dice);
-        if (gain < 3.5 * dice * .85) {
-          let choice = dice, best = gain + penalties[changes+1] - penalties[changes] + margin;
-          for (let d = 1; d <= 4; ++d) {
-            const value = expected(sums, d);
-            if (value > best) { best = value; choice = d; }
-          }
-          if (choice !== dice) { ++changes; dice = choice; }
-        }
-      }
-      let target = 0;
-      for (let i = 0; i < dice; ++i) target += rollDie();
-      let move = 0, best = -1;
-      for (const pick of moves[target]) {
-        if ((pick & open) !== pick) continue;
-        const high = 32 - Math.clz32(pick);
-        const value = expected(possible(open ^ pick), dice) + high * weight;
-        if (value > best || (value === best && pick > move)) { move = pick; best = value; }
-      }
-      if (!move) break;
-      open ^= move;
-      score -= target;
-    }
-    return [score + penalties[changes], changes];
-  }
-
   function draw(players) {
     const n = 2 ** Math.ceil(Math.log2(players.length));
     const seeds = shuffle(players.map(p => p.id));
@@ -156,135 +120,288 @@
         const a = r === 1 ? seeds.pop() : null;
         const b = r === 1 && !bye ? seeds.pop() : null;
         matches.push({r, slot, a, b, win:bye ? a : null, bye,
-          sa:[], sb:[], ca:[], cb:[], forfeit:null, tie:false});
+          sa:[], sb:[], ca:[], cb:[], forfeit:null, tie:false, draws:[], opener:null,
+          draw_until:null, actor:null, deadline:null, timeouts:[]});
       }
     }
     return matches;
   }
 
-  function decide(match) {
-    const diff = sum(match.sa) - sum(match.sb) || sum(match.ca) - sum(match.cb);
-    match.tie = diff === 0;
-    match.win = (diff || Math.random() - .5) < 0 ? match.a : match.b;
+  // The draw and AI streams belong to their own pair. The number of UI
+  // polls (or a reload) cannot change another table's dice or its pace.
+  const seconds = {9:40,12:45,15:50,18:60};
+  const iso = ms => new Date(ms).toISOString();
+  const seats = m => m.sa.length + m.sb.length;
+  const has = (m,id) => m.a===id || m.b===id;
+  function stream(state, index, step) {
+    let x = (state.seed ^ Math.imul(index+1, 0x85ebca6b) ^ Math.imul(step+1, 0xc2b2ae35)) >>> 0;
+    return () => {
+      x = (x + 0x6d2b79f5) >>> 0;
+      let y = Math.imul(x ^ (x >>> 15), 1|x);
+      y ^= y + Math.imul(y ^ (y >>> 7), 61|y);
+      return ((y ^ (y >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  function decide(state,index,m) {
+    const diff = sum(m.sa)-sum(m.sb) || sum(m.ca)-sum(m.cb);
+    m.tie = diff === 0;
+    m.win = (diff || stream(state,index,16)() - .5) < 0 ? m.a : m.b;
+  }
+  function allowance(state,m) {
+    return 1000*(seconds[state.box]-(m.actor===state.me?state.cut:0));
+  }
+  function drawOrder(state,index,m,at) {
+    const rnd = stream(state,index,0);
+    const die = () => 1 + Math.floor(rnd()*6);
+    let diff;
+    do {
+      const row=[die(),die(),die(),die()];
+      m.draws.push(row);
+      diff=row[0]+row[1]-row[2]-row[3];
+    } while (diff===0);
+    m.opener = m.actor = diff<0 ? m.a : m.b;
+    const start = at+1000*Math.min(14,8+2*(m.draws.length-1));
+    m.draw_until = iso(start);
+    m.deadline = iso(start+allowance(state,m));
   }
 
-  function newBoard(state, match, round, rev) {
+  function newBoard(state,m) {
+    const round = 1+Math.floor(seats(m)/2);
     return {
-      r:match.r, slot:match.slot, round, rev,
+      id:m.actor, r:m.r, slot:m.slot, round, rev:(m.r-1)*1000+(round-1)*100+1,
       open:Array.from({length:state.box}, (_, i) => i + 1),
-      dice:startDice[state.box], changes:0, rolled:[], deadline:null
+      dice:startDice[state.box], changes:0, rolled:[], deadline:m.deadline
     };
   }
 
-  // Resolve the current stage in parallel with the human. Later stages wait
-  // until its final match is decided. After elimination, finish the bracket.
-  function playStages(state, first) {
-    state.board = null;
-    const matches = state.matches;
-    const depth = matches[matches.length - 1].r;
-    for (let r = first; r <= depth; ++r) {
-      const count = 2 ** (depth - r);
-      const start = matches.length + 1 - 2 * count;
-      for (let i = 0; i < count; ++i) {
-        const m = matches[start+i];
-        if (!m.win) {
-          for (const side of ["a", "b"]) {
-            const id = m[side];
-            if (id === state.me) {
-              state.board = newBoard(state, m, 1, (r - 1) * 1000 + 1);
-              continue;
-            }
-            for (let n = 0; n < state.rounds; ++n) {
-              const [score, changes] = playBot(state.box, id);
-              m["s" + side].push(score);
-              m["c" + side].push(changes);
-            }
+  // Decisions are made from the bot's own open tiles and current dice.
+  // Keep the upcoming animation in the local save, outside the bracket.
+  // Only moves whose timestamps have elapsed are applied to the live board.
+  function botPlan(state,index,m) {
+    const box=state.box, seat=m.actor;
+    const rnd=stream(state,index,1+seats(m));
+    const board=newBoard(state,m);
+    const margin=(seat%7)*.19;
+    const weight=.06+(seat%5)*.04;
+    const full=(1<<box)-1;
+    const events=[];
+    let open=full,dice=board.dice,changes=0,turns=0,elapsed=0;
+    function event(action,delay,value) {
+      elapsed += delay;
+      events.push({action,at:elapsed,value});
+    }
+    while(open) {
+      if(open!==full && changes<3) {
+        const sums=possible(open);
+        const gain=expected(sums,dice);
+        if(gain<3.5*dice*.85) {
+          let choice=dice,best=gain+penalties[changes+1]-penalties[changes]+margin;
+          for(let d=1;d<=4;++d) {
+            const value=expected(sums,d);
+            if(value>best){best=value;choice=d;}
           }
-          if (m.a !== state.me && m.b !== state.me) decide(m);
-        }
-        if (m.win && count > 1) {
-          const parent = matches[start + count + (i >> 1)];
-          parent[i % 2 ? "b" : "a"] = m.win;
+          if(choice!==dice) {
+            ++changes;
+            dice=choice;
+            event("switch",650+rnd()*800,dice);
+          }
         }
       }
-      if (state.board) return;
+      ++turns;
+      const rolled=Array.from({length:dice},()=>1+Math.floor(rnd()*6));
+      const target=sum(rolled);
+      event("roll",1000+rnd()*850,rolled);
+      let move=0,best=-1;
+      for(const pick of moves[target]) {
+        if((pick&open)!==pick) continue;
+        const high=32-Math.clz32(pick);
+        const value=expected(possible(open^pick),dice)+high*weight;
+        if(value>best || (value===best && pick>move)){move=pick;best=value;}
+      }
+      if(!move) break;
+      open^=move;
+      event("close",1450+rnd()*1200,move);
     }
-    state.status = "done";
+    event("end",1100+rnd()*850,null);
+    const budget=seconds[box]*1000;
+    const style=.91+(seat%9)*.022;
+    const pace=(4900+turns*2970+changes*980)*style*(.81+.38*rnd());
+    const duration=Math.min(budget-900-rnd()*1900,Math.max(12000+rnd()*4000,pace));
+    const start=Date.parse(m.deadline)-budget;
+    for(const ev of events) ev.at=start+Math.round(ev.at*duration/elapsed);
+    return {board,events};
   }
 
-  function create(args) {
-    const size = Number(args.size), box = Number(args.box), rounds = Number(args.rounds);
-    const name = String(args.name || "").trim().replace(/\s+/g, " ");
-    const country = String(args.country || "").toUpperCase();
-    if (!Number.isInteger(size) || size < 4 || size > 256 || !startDice[box] ||
-        ![3,5,7].includes(rounds) || [...name].length < 2 || [...name].length > 24 ||
-        !/^[A-Z]{2}$/.test(country) || (window.LBCIdentity?.codes && !window.LBCIdentity.codes.includes(country))) {
+  function finish(state,index,m,at) {
+    state.ended[index]=at;
+    state.plans[index]=null;
+    m.actor=null;
+    m.deadline=null;
+    if(has(m,state.me)) state.board=null;
+    if(index===state.matches.length-1) state.status="done";
+  }
+  function finishTurn(state,index,m,b,at,timeout=false) {
+    const side = m.actor===m.a?"a":"b";
+    if(timeout) m.timeouts.push(1+seats(m));
+    m["s"+side].push(sum(b.open)+penalties[b.changes]);
+    m["c"+side].push(b.changes);
+    state.plans[index]=null;
+    if(m.actor===state.me) state.board=null;
+    if(seats(m)===2*state.rounds) {
+      decide(state,index,m);
+      finish(state,index,m,at);
+      return;
+    }
+    m.actor=m.actor===m.a?m.b:m.a;
+    m.deadline=iso(at+allowance(state,m));
+  }
+
+  function botStep(state,index,m,now) {
+    const plan=state.plans[index] ?? (state.plans[index]=botPlan(state,index,m));
+    const b=plan.board;
+    while(plan.events.length && plan.events[0].at<=now) {
+      const ev=plan.events.shift();
+      ++b.rev;
+      if(ev.action==="end") {
+        finishTurn(state,index,m,b,ev.at);
+        return true;
+      }
+      if(ev.action==="roll") b.rolled=ev.value;
+      if(ev.action==="close") {
+        b.open=b.open.filter(n=>!(ev.value & (1<<(n-1))));
+        b.rolled=[];
+      }
+      if(ev.action==="switch") { b.dice=ev.value; ++b.changes; }
+    }
+    return false;
+  }
+
+  // Earlier stages are always ahead of their parents in matches. Use the
+  // exact completion times of both feeders when advancing after a pause.
+  function sync(state,now) {
+    const count=state.matches.length+1;
+    for(let i=0;i<state.matches.length;++i) {
+      const m=state.matches[i];
+      if(m.win) continue;
+      let ready=state.created;
+      if(m.r>1 && !m.opener) {
+        const offset=count-(count>>(m.r-2))+(m.slot-1)*2;
+        m.a=state.matches[offset].win;
+        m.b=state.matches[offset+1].win;
+        if(!m.a || !m.b) continue;
+        ready=Math.max(state.ended[offset],state.ended[offset+1]);
+      }
+      if(state.withdrawn && has(m,state.withdrawn)) {
+        m.forfeit=state.withdrawn;
+        m.win=m.a===m.forfeit?m.b:m.a;
+        finish(state,i,m,Math.max(ready,state.leftAt));
+        continue;
+      }
+      if(!m.opener) drawOrder(state,i,m,ready);
+      if(now<Date.parse(m.draw_until)) continue;
+      while(!m.win) {
+        if(m.actor===state.me) {
+          const b=state.board ?? (state.board=newBoard(state,m));
+          const end=Date.parse(b.deadline);
+          if(now<end) break;
+          finishTurn(state,i,m,b,end,true);
+        } else if(!botStep(state,i,m,now)) break;
+      }
+    }
+  }
+
+  function present(state,now,requested) {
+    state.serverNow=iso(now);
+    state.watch=null;
+    if(state.board || state.status!=="playing") return state;
+    const mine=state.matches.findIndex(m=>!m.win && m.a && m.b && has(m,state.me));
+    let i=mine;
+    if(i<0) {
+      if(requested) i=state.matches.findIndex((m,j)=>m.r===requested.r && m.slot===requested.slot && state.plans[j]);
+      if(i<0) i=state.plans.findIndex(Boolean);
+    }
+    if(i>=0 && state.plans[i]) state.watch={...state.plans[i].board};
+    return state;
+  }
+
+  function create(args,now) {
+    const size=Number(args.size),box=Number(args.box),rounds=Number(args.rounds);
+    const name=String(args.name||"").trim().replace(/\s+/g," ");
+    const country=String(args.country||"").toUpperCase();
+    if(!Number.isInteger(size)||size<4||size>256||!startDice[box]||
+      ![3,5,7].includes(rounds)||[...name].length<2||[...name].length>24||
+      !/^[A-Z]{2}$/.test(country)||(window.LBCIdentity?.codes&&!window.LBCIdentity.codes.includes(country))) {
       throw new Error("LBC_INVALID");
     }
-    const players = field(name, country, size);
-    const state = {code:"DEMO", status:"playing", size, box, rounds, me:1, host:1,
-      players, matches:draw(players), board:null, lastRoll:[]};
-    playStages(state, 1);
-    return state;
+    const players=field(name,country,size);
+    const matches=draw(players);
+    const cut=Number.isInteger(args.cut)?Math.min(5,Math.max(0,args.cut)):0;
+    const state={code:"DEMO",status:"playing",paced:true,rules38:true,cut,me:1,host:1,size,box,rounds,
+      seed:randomInt(4294967296),created:now,players,matches,board:null,lastRoll:[],
+      plans:matches.map(()=>null),ended:matches.map(m=>m.win?now:null)};
+    sync(state,now);
+    return present(state,now,args.watch);
   }
 
-  function finish(state, leave) {
-    const board = state.board;
-    // Keep the caller's prior snapshot intact for UI comparisons and replay.
-    state.matches = state.matches.map(m => m.r >= board.r && !m.win ?
-      {...m, sa:[...m.sa], sb:[...m.sb], ca:[...m.ca], cb:[...m.cb]} : m);
-    const m = state.matches.find(m => m.r === board.r && m.slot === board.slot);
-    const side = m.a === state.me ? "a" : "b";
-    if (leave) {
-      m.forfeit = state.me;
-      m.win = side === "a" ? m.b : m.a;
-    } else {
-      m["s" + side].push(sum(board.open) + penalties[board.changes]);
-      m["c" + side].push(board.changes);
-      if (board.round < state.rounds) {
-        state.board = newBoard(state, m, board.round + 1, board.rev);
-        return state;
+  function move(state,action,args,now) {
+    const b=state.board;
+    const i=state.matches.findIndex(m=>m.r===b.r && m.slot===b.slot);
+    const m=state.matches[i];
+    ++b.rev;
+    if(action==="switch") {
+      const d=args.dice;
+      if(b.rolled.length || b.changes>=3 || ![1,2,3,4].includes(d) || d===b.dice) throw new Error("LBC_MOVE");
+      b.dice=d; ++b.changes;
+    } else if(action==="roll") {
+      if(b.rolled.length) throw new Error("LBC_MOVE");
+      state.lastRoll=b.rolled=Array.from({length:b.dice},rollDie);
+      if(!(possible(toMask(b.open))&(1<<sum(b.rolled)))) finishTurn(state,i,m,b,now);
+    } else if(action==="close") {
+      const tiles=args.tiles;
+      if(!b.rolled.length||!Array.isArray(tiles)||!tiles.length||new Set(tiles).size!==tiles.length||
+          !tiles.every(n=>b.open.includes(n))||sum(tiles)!==sum(b.rolled)) throw new Error("LBC_MOVE");
+      b.open=b.open.filter(n=>!tiles.includes(n));
+      b.rolled=[];
+      if(!b.open.length) finishTurn(state,i,m,b,now);
+    } else throw new Error("LBC_INVALID");
+  }
+
+  // Preserve the prior snapshot for scoring notifications and allow JSON
+  // persistence. Events already scheduled on a saved board are immutable.
+  function copy(prev) {
+    return {...prev,lastRoll:[],ended:prev.ended.slice(),
+      board:prev.board && {...prev.board},
+      matches:prev.matches.map(m=>m.win?m:{...m,draws:m.draws.slice(),sa:m.sa.slice(),sb:m.sb.slice(),
+        ca:m.ca.slice(),cb:m.cb.slice(),timeouts:m.timeouts.slice()}),
+      plans:prev.plans.map(p=>p && {board:{...p.board},events:p.events.slice()})};
+  }
+
+  function act(previous,action,args={}) {
+    if(action==="create") return create(args,Date.now());
+    if(!previous||previous.code!=="DEMO"||!previous.paced||args.code!==previous.code) throw new Error("LBC_NOT_FOUND");
+    if(previous.status!=="playing" && action!=="get") throw new Error("LBC_CLOSED");
+    if(!["get","leave","roll","switch","close"].includes(action)) throw new Error("LBC_INVALID");
+    const now=Math.max(Date.now(),Date.parse(previous.serverNow));
+    const state=copy(previous);
+    sync(state,now);
+    if(action==="leave") {
+      if(state.status==="playing" && state.matches.some(m=>!m.win && has(m,state.me))) {
+        state.withdrawn=state.me;
+        state.leftAt=now;
+        sync(state,now);
       }
-      decide(m);
-    }
-    playStages(state, board.r);
-    return state;
-  }
-
-  function act(previous, action, args = {}) {
-    if (action === "create") return create(args);
-    if (!previous || previous.code !== "DEMO" || args.code !== previous.code) throw new Error("LBC_NOT_FOUND");
-    if (previous.status !== "playing" || !previous.board) throw new Error("LBC_CLOSED");
-    if (action !== "leave" && args.rev !== previous.board.rev) throw new Error("LBC_STALE");
-    const board = {...previous.board, rev:previous.board.rev + 1};
-    const state = {...previous, board, lastRoll:[]};
-    if (action === "leave") return finish(state, true);
-    if (action === "switch") {
-      const d = args.dice;
-      if (board.rolled.length || board.changes >= 3 || ![1,2,3,4].includes(d) || d === board.dice) {
-        throw new Error("LBC_MOVE");
+    } else if(action!=="get") {
+      if(!previous.board || args.rev!==previous.board.rev) throw new Error("LBC_STALE");
+      // A late click records the timeout but may never affect another turn.
+      if(state.board && state.board.rev===args.rev) {
+        move(state,action,args,now);
+        sync(state,now);
       }
-      board.dice = d;
-      ++board.changes;
-    } else if (action === "roll") {
-      if (board.rolled.length) throw new Error("LBC_MOVE");
-      state.lastRoll = board.rolled = Array.from({length:board.dice}, rollDie);
-      if (!(possible(toMask(board.open)) & (1 << sum(board.rolled)))) return finish(state, false);
-    } else if (action === "close") {
-      const tiles = args.tiles;
-      if (!board.rolled.length || !Array.isArray(tiles) || !tiles.length ||
-          new Set(tiles).size !== tiles.length || !tiles.every(n => board.open.includes(n)) ||
-          sum(tiles) !== sum(board.rolled)) throw new Error("LBC_MOVE");
-      board.open = board.open.filter(n => !tiles.includes(n));
-      board.rolled = [];
-      if (!board.open.length) return finish(state, false);
-    } else {
-      throw new Error("LBC_INVALID");
     }
-    return state;
+    return present(state,now,args.watch);
   }
 
-  window.LBCTournamentDemo = Object.freeze({act});
+  window.LBCTournamentDemo=Object.freeze({act});
 })();
 
 ;
@@ -306,6 +423,7 @@
   const summary = a => a.some(known) ? total(a) : "–";
   const cup = '<svg class="t36cup" viewBox="0 0 64 64" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M17 11H7c0 11 5 18 14 19m26-19h10c0 11-5 18-14 19M30 41v6l-7 6h18l-7-6v-6M19 58h26"/><path d="M16 6h32c0 21-4 35-16 35S16 27 16 6Z" fill="currentColor" fill-opacity=".12"/><path d="m32 13 2.4 6 6.4.4-5 4 1.6 6.3-5.4-3.5-5.4 3.5 1.6-6.3-5-4 6.4-.4Z" fill="currentColor" stroke="none"/></svg>';
   const svg = path => '<svg class="t36icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' + path + '"/></svg>';
+  const coin='<i class="tginko38" aria-hidden="true"></i>';
   const icons = {
     tree:svg("M3 3h6v6H3m0 6h6v6H3M9 6h7v12H9m7-6h5"),
     ranks:svg("M3 20v-9h6V4h6v10h6v6zM9 11v9m6-6v6"),
@@ -327,8 +445,7 @@
     return '<span class="t36user">' + flag + '<bdi title="'+esc(p.name)+'">'+esc(p.name)+'</bdi></span>';
   }
 
-  // A branch is always a complete subtree, up to 8 entrants and 3 stages.
-  // The maximum draw (256 players) still only needs 7 match cards on screen.
+  // Every slot is present from the start.
   function model(state, lang) {
     const t = (sl,en) => lang === "sl" ? sl : en;
     const people = new Map((state.players || []).map(p => [p.id,p]));
@@ -354,7 +471,7 @@
         for (const field of ["sa","sb","ca","cb"]) if (!Array.isArray(m[field])) m[field] = [];
         m.ready = Boolean(data && m.a != null && m.b != null && !m.bye);
         m.playing = state.status === "playing" && m.ready && !finished(m) &&
-          (state.code !== "DEMO" || state.board?.r === r);
+          (state.paced || state.code !== "DEMO" || state.board?.r === r);
         matches.set(key(m),m);
       }
     }
@@ -366,7 +483,7 @@
     const rounds = Math.min(20,Math.max(1,+state.rounds || 3));
     const rows = new Map(Array.from(people,([id,p]) => [id, {
       p, wins:0, played:0, count:0, score:0, switches:0, fees:0, zeros:0,
-      rank:champ && id === champ.id ? 1 : null, stars:champ && id === champ.id ? 30 : 0
+      rank:champ && id === champ.id ? 1 : null, slots:champ && id === champ.id ? 30 : 0
     }]));
     for (const m of all) for (const side of ["a","b"]) {
       const row = rows.get(m[side]);
@@ -375,7 +492,7 @@
       if (m.bye) continue;
       if (finished(m)) {
         row.played++;
-        if (m.win === row.p.id) { row.wins++; row.stars += 10; }
+        if (m.win === row.p.id) { row.wins++; row.slots += 10; }
         else row.rank = 1 + (size >> m.r);
       }
       const scores = m["s"+side], changes = m["c"+side];
@@ -421,61 +538,167 @@
       row("a")+row("b")+'</button>';
   }
 
-  function locate(ui,v,m) {
-    ui.start = Math.max(1,Math.min(m.r,v.depth-2));
-    ui.branch = Math.floor((m.slot-1) / 2**(ui.start+2-m.r));
-    ui.x = 0;
+  // A single map for every branch. Large draws meet in the middle.
+  function mapGeometry(v){
+    const {depth,size,get}=v, two=size>=16, step=232, h=106, pad=12, title=37;
+    const cols=two?depth*2-1:depth+1, rows=two?size/4:size/2;
+    const width=cols*step-26+2*pad,height=title+rows*h+10;
+    const cells=new Map(), headers=[],edges=[];
+    const x=i=>pad+i*step;
+    const right=two?cols-1:depth;
+    const slot=(r,s)=>{
+      const n=size>>r, far=two&&n>1&&s>n/2;
+      const col=far?right-r+1:r-1;
+      const span=two&&n===1?rows:2**(r-1);
+      const center=title+h*(span*((s-1)%(two&&n>1?n/2:n)+.5));
+      return {x:x(col),y:center-48,far};
+    };
+    for(let i=0;i<cols;i++){
+      const r=two&&i>=depth?cols-i:i+1;
+      headers.push('<div class="t36heading" style="left:'+x(i)+'px">'+(r<=depth?v.stage(r):v.t("Prvak","Champion"))+'</div>');
+    }
+    for(const m of v.all){
+      const p=slot(m.r,m.slot);
+      cells.set(key(m),p);
+      if(m.r<depth){
+        const q=slot(m.r+1, Math.ceil(m.slot/2));
+        const start=p.x+(p.far?0:206),end=q.x+(p.far?206:0);
+        edges.push('M'+start+' '+(p.y+48)+' H'+(start+end)/2+' V'+(q.y+48)+' H'+end);
+      }
+    }
+    const final=cells.get(depth+"-1");
+    const award=two?{x:final.x,y:final.y+124}:{x:x(depth),y:final.y-6};
+    edges.push(two?'M'+(final.x+103)+' '+(final.y+96)+' v28':'M'+(final.x+206)+' '+(final.y+48)+' h26');
+    return {width,height,cells,headers,edges,award};
+  }
+  function mapAward(v){
+    return cup+(v.champ?player(v.champ):'<span class="t36wait">'+v.t("Zmagovalec","Champion")+'</span>');
+  }
+  function mapProgress(v){
+    const live=v.all.filter(m=>m.playing).length,done=v.all.filter(m=>finished(m)&&!m.bye).length;
+    return '<span>'+v.t("Končano","Complete")+' <b>'+done+' / '+(v.people.size-1)+'</b></span>'+
+      '<span class="t36live">'+v.t("V živo","Live")+' <b>'+live+'</b></span>';
+  }
+  function tree(v,ui) {
+    const {t,depth}=v, geo=mapGeometry(v);
+    ui.geo=geo;
+    const position=p=>'style="left:'+p.x+'px;top:'+p.y+'px"';
+    const control=(act,txt,label=txt)=>'<button type="button" data-map="'+act+'" aria-label="'+label+'" title="'+label+'">'+txt+'</button>';
+    return '<div class="tmapbar"><div class="tmapstat">'+mapProgress(v)+'</div><div class="tmapgroup">'+
+      control("out","−",t("Pomanjšaj","Zoom out"))+'<output class="tzoomvalue"></output>'+
+      control("in","+",t("Povečaj","Zoom in"))+control("fit",t("Vse","Fit all"))+'</div><div class="tmapgroup">'+
+      (v.own?control("own",icons.target+t("Moja tekma","My match"),t("Moja tekma","My match")):"")+
+      control("final",t("Finale","Final"))+'</div></div>'+
+      '<div class="tmapport" role="region" tabindex="0" aria-label="'+t("Celoten turnir","Full bracket")+'">'+
+      '<div class="tmapsheet"><div class="tmapart" style="width:'+geo.width+'px;height:'+geo.height+'px">'+
+      '<svg aria-hidden="true" width="'+geo.width+'" height="'+geo.height+'"><path stroke="#dbb375" stroke-width="1.8" vector-effect="non-scaling-stroke" fill="none" d="'+geo.edges.join(" ")+'"/></svg>'+
+      geo.headers.join("")+v.all.map(m=>'<div class="tbox38" '+position(geo.cells.get(key(m)))+'>'+card(v,m)+'</div>').join("")+
+      '<div class="t36award" '+position(geo.award)+'>'+mapAward(v)+'</div></div></div></div>'+
+      '<p class="t36hint">'+t("Povečaj s + in premakni razpredelnico s prstom ali miško. Izberi dvoboj za rezultate rund.",
+      "Zoom in with + and drag to move. Select a match to see each round.")+'</p>';
+  }
+  function attachMap(body,ui,v){
+    const port=body.querySelector(".tmapport"),sheet=port.firstElementChild,art=sheet.firstElementChild;
+    const {width:w,height:h,cells}=ui.geo, zoom=body.querySelector(".tzoomvalue");
+    const cards=new Map([...art.querySelectorAll("[data-game]")].map(b=>[b.dataset.game,b.parentNode]));
+    let scale=0,base=0,ox=0,oy=0,drag=null,squelch=false;
+    const dim=()=>[port.clientWidth,port.clientHeight];
+    function paint(z,point,anchor){
+      const [W,H]=dim();if(!W||!H)return;
+      const [ax,ay]=anchor||[W/2,H/2];
+      const px=point?point[0]:(port.scrollLeft+ax-ox)/scale;
+      const py=point?point[1]:(port.scrollTop+ay-oy)/scale;
+      scale=Math.max(base,Math.min(2.4,z));
+      ox=Math.max(0,(W-w*scale)/2);oy=Math.max(0,(H-h*scale)/2);
+      sheet.style.width=Math.max(W,Math.ceil(w*scale))+"px";
+      sheet.style.height=Math.max(H,Math.ceil(h*scale))+"px";
+      art.style.transform="translate("+ox+"px,"+oy+"px) scale("+scale+")";
+      port.scrollLeft=ox+px*scale-ax;port.scrollTop=oy+py*scale-ay;
+      zoom.textContent=Math.round(100*scale)+"%";
+      body.querySelector('[data-map="out"]').disabled=scale<=base+.0001;
+      body.querySelector('[data-map="in"]').disabled=scale>=2.4;
+      ui.scale=scale<=base+.0001?null:scale;
+      art.classList.toggle("tmini",scale<.39);
+      save();
+    }
+    function save(){
+      if(!port.isConnected||!scale||!port.clientWidth)return;
+      ui.center=[(port.scrollLeft+port.clientWidth/2-ox)/scale,(port.scrollTop+port.clientHeight/2-oy)/scale];
+    }
+    function resize(){
+      if(!port.isConnected||port.clientWidth<1)return;
+      const H=Math.min(Math.max(235,window.innerHeight*.66),810);
+      const W=port.clientWidth;
+      port.style.height=Math.min(H,Math.max(238,Math.ceil(h*Math.min(1.25,W/w))+7))+"px";
+      base=Math.min(1.25,(port.clientWidth-3)/w,(port.clientHeight-3)/h);
+      paint(ui.scale||base,ui.scale&&ui.center||[w/2,h/2]);
+    }
+    function go(k){
+      const pos=cells.get(k); if(!pos)return;
+      paint(Math.max(scale,Math.min(1.12,(port.clientWidth-24)/206)),[pos.x+103,pos.y+48]);
+      art.querySelector(".tmark38")?.classList.remove("tmark38");
+      cards.get(k)?.classList.add("tmark38");
+    }
+    function adjust(act){
+      if(act==="fit")paint(base,[w/2,h/2]);
+      else if(act==="in")paint(scale<.32?Math.min(.5,scale*2):scale*1.35);
+      else if(act==="out")paint(scale/1.45);
+    }
+    function refresh(next,old){
+      const stat=body.querySelector(".tmapstat");
+      if(mapProgress(next)!==mapProgress(old))stat.innerHTML=mapProgress(next);
+      if(next.champ?.id!==old.champ?.id)art.querySelector(".t36award").innerHTML=mapAward(next);
+      for(const m of next.all){
+        const k=key(m),prev=old.matches.get(k);
+        if(m.a===prev.a&&m.b===prev.b&&m.playing===prev.playing&&m.win===prev.win&&
+          m.forfeit===prev.forfeit&&summary(m.sa)===summary(prev.sa)&&summary(m.sb)===summary(prev.sb))continue;
+        const el=cards.get(k),focus=el.contains(document.activeElement);
+        el.innerHTML=card(next,m);
+        if(focus)el.firstElementChild.focus({preventScroll:true});
+      }
+    }
+    port.addEventListener("scroll",save,{passive:true});
+    port.addEventListener("pointerdown",e=>{
+      if(e.pointerType==="touch"||e.button!==0)return;
+      squelch=false;drag=[e.clientX,e.clientY,port.scrollLeft,port.scrollTop];
+    });
+    port.addEventListener("pointermove",e=>{
+      if(!drag||e.pointerType==="touch")return;
+      if(!e.buttons){drag=null;return}
+      const dx=drag[0]-e.clientX,dy=drag[1]-e.clientY;
+      if(!squelch&&Math.hypot(dx,dy)<5)return;
+      if(!squelch){port.setPointerCapture(e.pointerId);port.classList.add("tgrabbing");squelch=true}
+      port.scrollLeft=drag[2]+dx;port.scrollTop=drag[3]+dy;
+    });
+    for(const ev of ["pointerup","pointercancel","lostpointercapture"])port.addEventListener(ev,()=>{
+      drag=null;port.classList.remove("tgrabbing");setTimeout(()=>{squelch=false},0);
+    });
+    port.addEventListener("click",e=>{
+      if(squelch){e.stopPropagation();e.preventDefault();return}
+      if(scale<.39&&e.detail){
+        const rect=port.getBoundingClientRect();
+        const point=[(port.scrollLeft+e.clientX-rect.left-ox)/scale,(port.scrollTop+e.clientY-rect.top-oy)/scale];
+        paint(Math.min(1,(port.clientWidth-18)/206),point);
+        e.stopPropagation();e.preventDefault();
+      }
+    },true);
+    port.addEventListener("keydown",ev=>{
+      if(["+","-","=","0"].includes(ev.key)){ev.preventDefault();adjust(ev.key==="0"?"fit":ev.key==="-"?"out":"in")}
+    });
+    port.addEventListener("focusin",ev=>{if(scale<.39&&ev.target.dataset.game&&ev.target.matches(':focus-visible'))go(ev.target.dataset.game)});
+    const observer=new ResizeObserver(resize);observer.observe(body);
+    window.addEventListener("resize",resize);
+    resize();
+    return {go,adjust,refresh,destroy(){save();observer.disconnect();window.removeEventListener("resize",resize)}};
   }
 
-  function tree(v,ui) {
-    const {t,depth,size,get,stage,own,latest} = v;
-    const start = ui.start, end = Math.min(depth,start+2);
-    const count = size >> end;
-    const branch = Math.max(0,Math.min(count-1,ui.branch));
-    const full = end === depth;
-    const top = get(end,branch+1);
-    const advanced = v.people.get(top.win);
-    const ending = full ? t("Prvak","Champion") : t("Napredovanje","Advances");
-    const keys = seq(end-start+1).map(i => start+i);
-    const picker = depth > 3 ? '<div class="t36tools"><select data-pick="start" aria-label="'+t("Krogi","Stages")+'">'+
-      seq(depth-2).map(i => '<option value="'+(i+1)+'"'+(start===i+1 ? " selected" : "")+'>'+
-        stage(i+1)+' → '+stage(i+3)+'</option>').join("")+'</select>'+
-      (count>1 ? '<select data-pick="branch" aria-label="'+t("Veja žreba","Branch")+'">'+
-        seq(count).map(b => '<option value="'+b+'"'+(branch === b ? " selected" : "")+'>'+
-          t("Veja","Branch")+' '+(b+1)+' / '+count+' · #'+v.number(get(start,4*b+1))+'–'+
-          v.number(get(start,4*b+4))+'</option>').join("")+'</select>' : "")+'</div>' : "";
-    const jump = '<div class="t36tools">'+
-      (own ? '<button type="button" data-jump="own">'+icons.target+t("Moja tekma","My match")+'</button>' : "")+
-      (depth>3 || !own || key(own)!==key(latest) ? '<button type="button" data-jump="latest">'+
-        (v.done ? t("Finale","Final") : t("Zadnja tekma","Latest match"))+icons.next+'</button>' : "")+'</div>';
-    const columns = keys.map(r => {
-      const n = 2 ** (end-r);
-      return '<div class="t36col"><div class="t36heading">'+stage(r)+'</div><div class="t36track">'+
-        seq(n).map(i => '<div class="t36node'+(n>1 ? (i%2 ? ' t36lower' : ' t36upper') : ' t36last')+'">'+
-          card(v,get(r,branch*n+i+1))+'</div>').join("")+'</div></div>';
-    });
-    const advance = '<div class="t36award">'+(full ? cup : icons.next)+
-      (advanced ? player(advanced) : '<span class="t36wait">'+t("Zmagovalec","Winner")+' #'+v.number(top)+'</span>')+
-      (!full ? '<button type="button" data-jump="next">'+stage(end+1)+icons.next+'</button>' : '')+'</div>';
-    columns.push('<div class="t36col"><div class="t36heading">'+ending+
-      '</div><div class="t36track"><div class="t36node">'+advance+'</div></div></div>');
-    const short = keys.map(r => ({0:t("Finale","Final"),1:"½",2:"¼",3:"⅛"})[depth-r] || r+".");
-    short.push(full ? cup : icons.next);
-    return '<div class="t36bar">'+picker+jump+'</div>'+
-      '<div class="t36scrollnav">'+short.map((k,i) => '<button type="button" data-col="'+i+
-        '" aria-label="'+(keys[i] ? stage(keys[i]) : ending)+'">'+k+'</button>').join("")+'</div>'+
-      '<div class="t36scroll" tabindex="0" role="region" aria-label="'+t("Turnirska shema","Tournament bracket")+
-      '"><div class="t36tree" style="--columns:'+columns.length+'">'+columns.join("")+'</div></div>'+
-      '<p class="t36hint">'+t("Izberi tekmo za rezultate posameznih rund. Nižji rezultat je boljši.",
-        "Select a match for round scores. Lower scores are better.")+'</p>';
-  }
 
   function standings(v) {
     const {t} = v;
     const metrics = [
       ["played",t("Tekme","Played")],["wins",t("Zmage","Wins")],["score",t("Točke","Score")],
       ["zeros",t("Ničle","Zeros")],["switches",t("Menjave","Switches")],
-      ["fees",t("Pribitki","Fees")],["stars",t("Zvezdice","Stars")]
+      ["fees",t("Pribitki","Fees")],["slots",t("Sloti","Slots")]
     ];
     const order = Array.from(v.rows.values()).sort((a,b) =>
       (a.rank || 0)-(b.rank || 0) || b.wins-a.wins || a.score-b.score);
@@ -492,13 +715,13 @@
         return '<div class="t36tr'+(own ? " t36mine" : "")+(row.rank === 1 ? ' t36first' : '')+'" role="row">'+
           '<span role="cell">'+(row.rank ?? "–")+'</span><span role="cell">'+link+'</span>'+
           metrics.map(([k,label]) => '<span role="cell"><span class="t36metric">'+label+'</span>'+
-            (k==="score" && !row.count ? "–" : row[k])+(k==="stars" ? " ★" : "")+'</span>').join("")+'</div>';
+            (k==="score" && !row.count ? "–" : row[k])+(k==="slots" ? coin : "")+'</span>').join("")+'</div>';
       }).join("")+'</div><p class="t36hint">'+t(
         "Igralci, ki izpadejo v istem krogu, si delijo mesto. Točke že vključujejo pribitke. Izberi igralca za pregled tekem.",
         "Players eliminated in the same stage share a place. Scores include fees. Select a player to see their matches.")+
       '</p><p class="t36hint">'+t(
-        "10 zvezdic LiMATO za vsako zmago brez prostih prehodov, dodatnih 30 za naslov. Zvezdice nimajo denarne vrednosti.",
-        "10 LiMATO stars per win, excluding byes, plus 30 for the title. Stars have no cash value.")+'</p>';
+        "10 slotov za vsak dobljen dvoboj in dodatnih 30 za naslov. Prost prehod ne šteje. Sloti veljajo le na tem turnirju in nimajo denarne vrednosti.",
+        "10 slots per match win, excluding byes, plus 30 for the title. Slots only count in this tournament and have no cash value.")+'</p>';
   }
 
   function scorecard(v,m,side) {
@@ -509,7 +732,7 @@
     const state = won ? t("Zmaga","Won") :
       m.forfeit != null && m.forfeit === m[side] ? t("Predaja","Forfeit") : "";
     const lines = seq(Math.max(rounds,scores.length,changes.length)).map(i =>
-      '<tr><th scope="row">'+(i+1)+'</th><td>'+(known(scores[i]) ? +scores[i] : "–")+
+      '<tr><th scope="row">'+(i+1)+(m.timeouts?.includes(2*i+(m.opener===m[side]?1:2))?' <span class="ttimeout38" title="'+t("Iztek časa","Time expired")+'">⌛</span>':'')+'</th><td>'+(known(scores[i]) ? +scores[i] : "–")+
       '</td><td>'+(known(changes[i]) ? +changes[i] : "–")+'</td><td>'+
       (known(changes[i]) ? "+"+fee(changes[i]) : "–")+'</td></tr>');
     return '<div class="t36sheet'+modifier+'"><div class="t36sheetname">'+competitor(v,m,side)+
@@ -529,9 +752,14 @@
       esc(people.get(g.a)?.name || "–")+' / '+esc(people.get(g.b)?.name || "–");
     const reason = m.bye ? t("Prost prehod brez igre.","Bye. No match played.") :
       m.forfeit != null && m.tie ? t("Obema je hkrati potekel čas. Odločil je žreb.","Both players timed out together. A draw decided the winner.") :
+      m.forfeit != null && m.opener ? t("Tekma se je končala s predajo.","Match ended by forfeit.") :
       m.forfeit != null ? t("Tekma se je končala s predajo ali iztekom časa.","The match ended by forfeit or timeout.") :
       finished(m) && m.tie ? t("Ob enakih točkah in številu menjav je odločil žreb.","Scores and switch counts were tied. The draw decided the winner.") :
       finished(m) && total(m.sa)===total(m.sb) ? t("Odločilo je manjše število menjav.","Fewer switches broke the tie.") : "";
+    const order=m.opener&&m.draws?.length?
+      '<div class="tdetail38"><b>'+t("Žreb","Draw")+'</b> '+m.draws.map(a=>a[0]+" + "+a[1]+" = "+(a[0]+a[1])+" &nbsp; / &nbsp; "+a[2]+" + "+a[3]+" = "+(a[2]+a[3])).join(" &nbsp; → &nbsp; ")+
+      ' · '+t("Začne ","First up · ")+esc(people.get(m.opener)?.name)+'</div>':"";
+    const watch=m.playing&&m.actor&&!all.some(x=>x.playing&&has(x,v.me))?'<button type="button" data-watch38="'+key(m)+'">'+t("Spremljaj v živo","Watch live")+'</button>':"";
     return '<div class="t36filters"><select data-pick="person" aria-label="'+t("Igralec","Player")+'">'+
       '<option value="">'+t("Vsi igralci","All players")+'</option>'+
       Array.from(people.values()).map(p => '<option value="'+Number(p.id)+'"'+(ui.filter === p.id ? ' selected' : '')+'>'+
@@ -543,10 +771,10 @@
       '<button type="button" data-step="1" aria-label="'+t("Naslednja tekma","Next match")+
       '"'+(index<0 || index>=games.length-1 ? ' disabled' : '')+'>'+icons.next+'</button></div></div>'+
       '<div class="t36bar"><strong class="t36title">'+v.stage(m.r)+' · #'+v.number(m)+' · '+result(v,m)+'</strong>'+
-      '<button type="button" data-jump="game">'+icons.tree+t("Pokaži v žrebu","Show in bracket")+'</button></div>'+
-      '<div class="t36sheets">'+scorecard(v,m,"a")+scorecard(v,m,"b")+'</div>'+
+      watch+'<button type="button" data-jump="game">'+icons.tree+t("Pokaži v razpredelnici","Show in bracket")+'</button></div>'+
+      order+'<div class="t36sheets">'+scorecard(v,m,"a")+scorecard(v,m,"b")+'</div>'+
       '<p class="t36hint">'+(reason ? '<b>'+reason+'</b> ' : '')+
-      t("Točke vključujejo pribitke za menjavo kock. Prva menjava doda 2, druga 3 in tretja 4 točke.",
+      (m.timeouts?.length?t("⌛ Iztek časa. ","⌛ Time expired. "):"")+t("Točke vključujejo pribitke za menjavo kock. Prva menjava doda 2, druga 3 in tretja 4 točke.",
         "Scores include dice switch fees. The first switch adds 2 points, the second 3 and the third 4.")+'</p>';
   }
 
@@ -555,7 +783,7 @@
     const row = v.rows.get(v.champ.id);
     return '<div class="t36crown" role="status">'+cup+'<div class="t36honor"><span>'+
       v.t("Zmagovalec turnirja","Tournament champion")+'</span>'+player(v.champ)+'</div>'+
-      '<b>'+row.stars+' ★ LiMATO</b></div>';
+       '<b class="tcoins38">'+coin+'<span>'+row.slots+' '+v.t("slotov","slots")+'</span></b></div>';
   }
 
   function create(el,code) {
@@ -564,42 +792,35 @@
     root.dir = "ltr";
     root.innerHTML = '<div class="t36hero"></div><div class="t36tabs" role="group"></div><div class="t36body"></div>';
     el.replaceChildren(root);
-    const defaults = {tab:"tree",start:1,branch:0,x:0,y:0,game:null,filter:null};
+    const defaults = {tab:"tree",scale:null,center:null,y:0,game:null,filter:null};
     const ui = {...defaults};
     const hero = root.querySelector(".t36hero"), tabs = root.querySelector(".t36tabs"), body = root.querySelector(".t36body");
     const contents = {tree,ranks:standings,games:detail};
     let v, previous, priorCrown, priorTabs, priorBody;
-    const scroll = () => body.querySelector(".t36scroll");
-    const focusMatch = m => {
-      const match = body.querySelector('[data-game="'+key(m)+'"]');
-      const pane = scroll();
-      if (!match || !pane) return;
-      const b = match.getBoundingClientRect(), a = pane.getBoundingClientRect();
-      if (b.left<a.left || b.right>a.right) pane.scrollLeft += b.left-a.left-12;
-      if (b.top<0 || b.bottom>window.innerHeight) match.scrollIntoView({block:"nearest",inline:"nearest"});
-      match.focus({preventScroll:true});
-      match.classList.add("t36marked");
-    };
-
+    let map, mapped, language;
     function draw() {
       const t = v.t;
       const top = crown(v);
       if (top !== priorCrown) { hero.innerHTML=top; priorCrown=top; }
-      const navigation = [["tree",t("Žreb","Bracket")],["ranks",t("Lestvica","Standings")],["games",t("Tekme","Matches")]]
+      const navigation = [["tree",t("Celoten turnir","Full bracket")],["ranks",t("Lestvica","Standings")],["games",t("Tekme","Matches")]]
         .map(([id,label]) => '<button type="button" data-tab="'+id+'" aria-pressed="'+(ui.tab===id)+'">'+
           icons[id]+label+'</button>').join("");
       const active = root.contains(document.activeElement) ? document.activeElement : null;
       const selector = active?.getAttributeNames().find(k => k.startsWith("data-"));
       const value = selector && active.getAttribute(selector);
       if (navigation !== priorTabs) { tabs.innerHTML=navigation; priorTabs=navigation; }
+      if(map&&ui.tab==="tree"&&language===root.lang&&mapped.size===v.size){
+        if(mapped!==v) map.refresh(v,mapped);
+        mapped=v;
+        return;
+      }
       const next = contents[ui.tab](v,ui);
       if (next !== priorBody) {
+        map?.destroy();map=null;
         body.innerHTML=next;
         priorBody=next;
-        const pane = scroll();
-        if (pane) {
-          pane.scrollLeft=ui.x;
-          pane.addEventListener("scroll",() => { if (pane.isConnected) ui.x=pane.scrollLeft; },{passive:true});
+        if(ui.tab==="tree"){
+          map=attachMap(body,ui,v);mapped=v;language=root.lang;
         }
         const list=body.querySelector(".t36long");
         if (list) {
@@ -614,7 +835,14 @@
     root.addEventListener("click", event => {
       const btn = event.target.closest("button");
       if (!btn || !root.contains(btn) || btn.disabled) return;
-      const {tab,game,history,jump,step,col,place} = btn.dataset;
+      const {tab,game,history,jump,step,place} = btn.dataset;
+      const op=btn.dataset.map;
+      if(op){
+        if(op==="own"&&v.own)map.go(key(v.own));
+        else if(op==="final")map.go(v.depth+"-1");
+        else map.adjust(op);
+        return;
+      }
       if (place) {
         const list=body.querySelector(".t36long");
         if (place === "first") list.scrollTop=0;
@@ -634,30 +862,15 @@
         const select = body.querySelector('[data-pick="game"]');
         ui.game = select.options[select.selectedIndex + +step].value;
       }
-      if (col) {
-        const pane=scroll(), target=pane.querySelectorAll(".t36col")[+col];
-        pane.scrollLeft += target.getBoundingClientRect().left-pane.getBoundingClientRect().left-8;
-        return;
-      }
-      let target;
-      if (jump) {
-        if (jump==="next") target=v.get(ui.start+3,Math.floor(ui.branch/2)+1);
-        else if (jump==="game") target=v.matches.get(ui.game);
-        else target=v[jump];
-        target = target || v.own || v.latest;
-        ui.tab="tree";
-        locate(ui,v,target);
-      }
+      if (jump) ui.tab="tree";
       draw();
-      if (target) focusMatch(target);
+      if(jump&&ui.game)map?.go(ui.game);
       if (before !== ui.tab && tabs.getBoundingClientRect().top < 0) tabs.scrollIntoView({block:"start"});
       if (game || history) body.querySelector('[data-pick="game"]')?.focus({preventScroll:true});
     });
 
     root.addEventListener("change", event => {
       const {value,dataset:{pick}} = event.target;
-      if (pick === "start") { ui.start=+value; ui.branch=0; ui.x=0; }
-      if (pick === "branch") { ui.branch=+value; ui.x=0; }
       if (pick === "person") {
         ui.filter=value === "" ? null : +value;
         const m = v.rows.get(ui.filter)?.last;
@@ -667,18 +880,20 @@
       draw();
     });
 
-    return {root,code,update(state,lang) {
+    return {root,code,destroy(){map?.destroy()},update(state,lang) {
       // Dice animation and clock updates have no impact on the bracket.
       const hash=JSON.stringify([lang,state.status,state.size,state.rounds,state.me,state.players,state.matches]);
       if (hash === previous) return;
       const next = model(state,lang);
       const fresh = !v || v.size!==next.size ||
         (v.done && state.status==="playing");
-      const wasDone = v?.done;
+      const oldOwn=v?.own;
       v=next;
       root.lang=lang;
       if (fresh) Object.assign(ui,defaults);
-      if (fresh || (v.done && !wasDone && ui.tab==="tree")) locate(ui,v,v.done ? v.latest : v.own || v.latest);
+      if(v.own&&ui.tab==="tree"&&(!oldOwn||oldOwn.win!==v.own.win||key(oldOwn)!==key(v.own))){
+        ui.game=key(v.own);ui.filter=null;
+      }
       if (!ui.game || !v.matches.has(ui.game)) ui.game=key(v.own || v.latest);
       if (ui.filter != null && !v.people.has(ui.filter)) ui.filter=null;
       draw();
@@ -690,16 +905,18 @@
     if (!el || !state) return;
     let instance=instances.get(el);
     if (!instance || instance.code !== state.code || instance.root.parentNode !== el) {
-      instance=create(el,state.code);
+      instance?.destroy();instance=create(el,state.code);
       instances.set(el,instance);
     }
     instance.update(state,lang === "sl" ? "sl" : "en");
   }
-  window.LBCTournamentView=Object.freeze({render});
+  window.LBCTournamentView=Object.freeze({render,clear(el){
+    instances.get(el)?.destroy(); instances.delete(el);el.replaceChildren();
+  }});
 })();
 
 ;
-/* LiMATO Box Challenge 0.6.37 • Turnir. Only a practice score is available. */
+/* LiMATO Box Challenge 0.6.38 • Turnir. Only a practice score is available. */
 (()=>{
 "use strict";
 const q=id=>document.getElementById(id), isPreview=!!window.LBCT36Preview;
@@ -728,7 +945,7 @@ function flag(c){
 const player=p=>p?`<span class="tplayer">${flag(p.country)}<bdi>${esc(p.name)}</bdi></span>`:"—";
 const getPlayer=id=>room.players.find(p=>p.id===id);
 const mine=m=>m.a===room.me||m.b===room.me;
-const lost=()=>room.matches.some(m=>mine(m)&&m.win&&m.win!==room.me);
+const lost=()=>room.withdrawn===room.me||room.matches.some(m=>mine(m)&&m.win&&m.win!==room.me);
 const isActive=()=>q("playMode")?.value==="tournament";
 const stage=(r,n)=>({1:t("Finale","Final"),2:t("Polfinale","Semifinals"),3:t("Četrtfinale","Quarterfinals")}[Math.ceil(Math.log2(n))-r+1]||t(r+". krog","Stage "+r));
 const current=()=>room.board&&room.matches.find(m=>m.slot===room.board.slot&&m.r===room.board.r);
@@ -745,8 +962,8 @@ function message(text="",recover=false){
 function terms(){
   const future=t("V pripravi","In development");
   return `<div class="tprizes">
-    <div><b>★ ${t("LiMATO zvezdice","LiMATO stars")}</b>
-    <span>${t("10 za zmago v dvoboju in še 30 za naslov. Brez denarne vrednosti.","10 per match win and 30 extra for the title. No cash value.")}</span></div>
+    <div><b><i class="tginko38" aria-hidden="true"></i> ${t("LiMATO sloti","LiMATO slots")}</b>
+    <span>${t("10 slotov za zmago v dvoboju in še 30 za naslov. Veljajo le na tem turnirju in nimajo denarne vrednosti.","10 slots per match win and 30 extra for the title. For this tournament only, no cash value.")}</span></div>
     <div class="tsoon">${moneyModes.map(m=>`<button type="button" disabled>${m.unit} · ${future}</button>`).join("")}</div></div>`;
 }
 function rules(){
@@ -754,11 +971,13 @@ function rules(){
     ${[
     t("Za preizkus izberi število igralcev in zaigraj proti računalniku. Za spletni turnir pošlji povabilo prijateljem. Vsak se pridruži s svojo napravo.","Practise against computer players or invite friends to a private online tournament. Each player joins on a separate device."),
     t("Gostitelj lahko začne s 4 do 256 prijavljenimi ali pred žrebom dopolni prosta mesta z računalniškimi igralci. Žreb določi pare in morebitne proste prehode. Zmagovalci napredujejo do finala. En poraz pomeni izpad.","The host can start with 4 to 256 entrants or fill vacancies with computer players before the draw. A random draw assigns pairs and any byes. Winners advance. One loss eliminates you."),
-    t("V dvoboju z računalnikom se njegov rezultat prikaže po vsaki tvoji rundi. Dvoboje med računalniki igra samodejno zaključi.","In a match against the computer, its score appears after each of your rounds. Matches between computer players finish automatically."),
-    t("Človeška tekmeca igrata hkrati. Vrzi kocke in zapri številke, ki skupaj dajo vsoto meta. Če kombinacije ni ali zapreš vse številke, se runda konča.","Two human opponents play at the same time. Roll and close tiles that add up to your roll. A round ends when no move is possible or you close every tile."),
+    t("Pred vsakim dvobojem oba samodejno vržeta po dve kocki. Začne nižja vsota. Ob izenačenju oba ponovita met. Vrstni red velja za vse runde dvoboja.","Before every match each player automatically rolls two dice. Lowest total starts. Ties are rerolled. The order stays the same for every round of this match."),
+    t("Najprej en igralec odigra celo rundo, nato drugi. Po metu zapri številke, ki skupaj dajo vsoto kock. Ko ni več kombinacije ali zapreš vse številke, igra tekmec.","One player plays a full round, then the other. Close tiles that add up to the roll. When no combination remains or all tiles are closed, the other player takes over."),
     t("V posamezni rundi lahko pred metom trikrat spremeniš število kock. Pribitki +2, +3 in +4 se prištejejo preostalim številkam. Nižji seštevek zmaga. Ob izenačenju odloči manj menjav, nato žreb.","Change the dice count up to three times per round before rolling. Costs of +2, +3 and +4 add to your open tiles. Lowest total wins. Ties go to fewer changes, then a draw."),
-    t("Na spletu imaš za vsak met, menjavo ali potrditev izbire 120 sekund. Ob izteku izgubiš dvoboj. Če oba zamudita isti rok, odloči žreb. Med čakanjem na tekmeca čas miruje. Preizkus nima ure.","Online, each roll, change or confirmed selection has a 120-second limit. A missed deadline forfeits the match. A simultaneous timeout is decided by draw. Your timer pauses while you wait for an opponent. Practice is untimed."),
-    t("Zvezdice veljajo samo za ta turnir. Ni vplačil, nakupov, prenosov ali izplačil. Prosti prehod ne prinese zvezdic.","Stars count only for this tournament. No deposits, purchases, transfers or withdrawals. Byes earn no stars.")
+    t("Čas za celotno rundo je odvisen od Boxa. 1–9 · 40 s, 1–12 · 45 s, 1–15 · 50 s, 1–18 · 60 s. Vsakih 1.000 dokončanih tekem čas skrajša za sekundo, največ za pet. Ura se med meti in menjavami ne ustavi. Ob izteku se zabeleži vsota odprtih številk in pribitkov. Nasprotnik prevzame potezo.","Time per full round depends on the Box. 1–9 · 40 s, 1–12 · 45 s, 1–15 · 50 s, 1–18 · 60 s. Every 1,000 completed matches removes one second, up to five. Rolls and switches use the same clock. When time runs out, open tiles plus penalties count and play passes to your opponent."),
+    t("Dvoboji potekajo vzporedno. Če izpadeš, lahko spremljaš preostale tekme ali se vrneš v Areno. Med čakanjem ostani na strani, da ne zamudiš novega dvoboja.","Matches run in parallel. After elimination you can follow other matches or return to the Arena. Keep this page open while waiting so you don’t miss the next match."),
+    t("V zavihku Celoten turnir so vsi pari. Povečaj z + in povleci razpredelnico. Moja tekma poišče tvoj dvoboj, Vse pa znova prikaže celoten turnir. Izberi tekmo za pregled rund.","Full bracket shows every match. Use + and drag to explore. My match locates your game. Fit all restores the full view. Select any match to see round scores."),
+    t("Sloti veljajo samo za ta turnir. Ni vplačil, nakupov, prenosov ali izplačil. Prosti prehod ne prinese slotov.","Slots count only for this tournament. No deposits, purchases, transfers or withdrawals. Byes earn no slots.")
     ].map(x=>"<li>"+x+"</li>").join("")}
   </ol></details>`;
 }
@@ -779,7 +998,7 @@ function home(){
         <div class="tstart">${isPreview?"":tag("host",t("Ustvari spletni turnir","Host online"),"primary")}
         ${tag("demo",demoText,isPreview?"primary":"")}</div>
       </div>
-      ${isPreview?`<div class="tjoin"><h3>${t("Predogled","Preview")}</h3><p>${t("Začni preizkus in vrzi kocke. Zapri številke, ki skupaj dajo vsoto meta. Spodaj odpri Žreb in izberi dvoboj za ogled rezultatov.","Start practice and roll the dice. Close tiles that add up to your roll. Open the bracket below and select a match to see the scores.")}</p></div>`:
+      ${isPreview?`<div class="tjoin"><h3>${t("Predogled","Preview")}</h3><p>${t("Začni preizkus in vrzi kocke. Zapri številke, ki skupaj dajo vsoto meta. Spodaj odpri Celoten turnir in izberi dvoboj za ogled rezultatov.","Start practice and roll the dice. Close tiles that add up to your roll. Open the bracket below and select a match to see the scores.")}</p></div>`:
       `<div class="tjoin ${invite?"tinvited":""}"><h3>${t("Imaš povabilo?","Have an invitation?")}</h3>
         <p>${t("Vpiši kodo gostitelja. Box in število rund določi gostitelj.","Enter the host’s code. The host sets the Box and number of rounds.")}</p>
         <label for="t36-code">${t("Koda turnirja","Tournament code")}</label>
@@ -802,10 +1021,10 @@ function fillMessage(n,cap){
 }
 function lobby(){
   const host=room.host===room.me,n=room.players.length,cap=room.size,k=cap-n;
-  const mayFill=host&&k>0&&room.canFillAI;
+  const mayFill=host&&k>0&&room.canFillAI&&room.rules38;
   const info=host
-    ?(k===0?t("Vsa mesta so zasedena. Žreb lahko začneš.","All seats are taken. You can start the draw.")
-      :!room.canFillAI?t("Za dodajanje računalniških igralcev v Supabase zaženi turnir.sql v0.6.37. Brez njih lahko začneš s štirimi prijavljenimi.","Install turnir.sql v0.6.37 in Supabase to add computer players. You can start with four registered players without them.")
+    ?(!room.rules38?t("V Supabase najprej zaženi turnir.sql v0.6.38, nato osveži stran.","Install turnir.sql v0.6.38 in Supabase, then reload the page.")
+      :k===0?t("Vsa mesta so zasedena. Žreb lahko začneš.","All seats are taken. You can start the draw.")
       :n>=4?t("Začni s prijavljenimi ali zapolni preostala mesta z računalniškimi igralci.","Start with the current players or fill the remaining seats with computer players.")
       :t("Počakaj na vsaj štiri prijave ali zapolni prosta mesta z računalniškimi igralci.","Wait for at least four sign-ups or fill the empty seats with computer players."))
     :t("Počakaj na žreb in pusti stran odprto. Gostitelj lahko prosta mesta zapolni z računalniškimi igralci.","Keep this page open for the draw. The host can fill open seats with computer players.");
@@ -822,7 +1041,7 @@ function lobby(){
     <div class="troster">${room.players.map(p=>`<div>${player(p)}<small>${p.id===room.host?t("Gostitelj","Host"):p.id===room.me?t("Ti","You"):""}</small></div>`).join("")}</div>
     <div class="t37start">
       <p>${info}</p>
-      ${host?`<div>${tag("begin",t("Začni žreb","Start draw")+" · "+n,mayFill?"tquiet":"primary",n<4)}
+      ${host?`<div>${tag("begin",t("Začni žreb","Start draw")+" · "+n,mayFill?"tquiet":"primary",n<4||!room.rules38)}
       ${mayFill?tag("fill",t("Dopolni z AI in začni žreb","Fill with AI and start draw")+" · "+cap,"primary"):""}</div>`:""}
     </div>${terms()}`;
 }
@@ -833,13 +1052,13 @@ function showBoard(){
   const opts=[1,2,3,4].filter(d=>d!==b.dice).map(d=>`<option value="${d}">${d}</option>`).join("");
   return `<div class="tduel">
     <div class="tstage"><span>${offline?t("Preizkus","Practice"):esc(room.code)} · ${stage(b.r,room.players.length)} · ${t("Runda","Round")} ${b.round}/${room.rounds}</span>
-    ${offline?"":'<time id="t36-clock"></time>'}</div>
+    <time id="t36-clock"></time></div>
     <div class="tpair">
       <div>${player(getPlayer(room.me))}<strong>${left.length?sumOf(left):"–"}</strong></div>
       <small>VS</small>
       <div>${player(other)}<strong>${right.length?sumOf(right):"–"}</strong></div>
     </div>
-    <div class="tscores">${t("Tvoje runde","Your rounds")}  ${Array.from({length:room.rounds},(_,i)=>`<span class="${i===left.length?"tnow":""}">${left[i]??"–"}</span>`).join("")} <b>${t("Pribitek","Penalty")} +${fees[b.changes]}</b></div>
+    <div class="tscores"><strong class="tmymove38">${t("Na potezi si","Your turn")}</strong> ${t("Tvoje runde","Your rounds")}  ${Array.from({length:room.rounds},(_,i)=>`<span class="${i===left.length?"tnow":""}">${left[i]??"–"}</span>`).join("")} <b>${t("Pribitek","Penalty")} +${fees[b.changes]}</b></div>
     <div class="twood">
       <div class="tgrid" style="--n:${room.box===9?9:Math.ceil(room.box/2)}">
       ${Array.from({length:room.box},(_,i)=>{const a=b.open.includes(i+1); return `<button type="button" data-tile="${i+1}" class="${a?"":"tshut"}" aria-pressed="false" ${a&&!rolling?"":"disabled"}>${i+1}</button>`}).join("")}
@@ -855,16 +1074,135 @@ function showBoard(){
     ${tag("switch",b.changes<3?t("Menjava","Change")+" +"+[2,3,4][b.changes]:t("3 menjave","3 changes"),"",!rolling||b.changes>=3)}</div>
     ${tag("leave",t("Predaj","Forfeit"),"tquiet")}</div></div>`;
 }
+let follow38=false,viewing=null, lastSound="", lastSave=0;
+const now38=()=>Date.now()+offset;
+const ownLive=()=>room?.matches.find(m=>mine(m)&&!m.win&&m.a&&m.b);
+const lookup38=b=>b&&room?.matches.find(m=>m.r===b.r&&m.slot===b.slot);
+const exits38=()=>`<div class="texits38">${!isPreview?tag("arena",t("← NAZAJ V ARENO","← BACK TO ARENA"),"tquiet"):""}${tag("back",t("Nov turnir","New tournament"),"primary")}</div>`;
+function toArena(){
+  if(!room||!(room.status==="done"||room.status==="cancelled"||lost()))return;
+  reset();
+  const mode=q("playMode");
+  mode.value="arena";
+  mode.dispatchEvent(new Event("change",{bubbles:true}));
+  q("game").scrollIntoView({block:"start"});
+  if(!mode.disabled)mode.focus({preventScroll:true});
+}
+function drawState(){
+  if(!room?.paced||room.status!=="playing"||room.board||room.watch)return null;
+  let m=ownLive();
+  if(!m&&viewing){const pick=lookup38(viewing);if(pick?.actor&&!pick.win&&Date.parse(pick.draw_until)>now38())m=pick}
+  if(!m)m=room.matches.find(x=>x.actor&&!x.win&&Date.parse(x.draw_until)>now38());
+  if(!m?.draws?.length||!m.actor)return null;
+  const left=Date.parse(m.draw_until)-now38(), k=m.draws.length;
+  const length=Math.min(14,6+2*k)*1000, per=Math.min(2500,(length-2600)/k);
+  const pos=Math.min(k-1,Math.max(0,Math.floor((length-left)/per)));
+  const reveal=left<length-k*per;
+  return {m,roll:m.draws[pos],pos,reveal,left};
+}
+function drawCard(d){
+  const {m,roll,pos,reveal}=d;
+  const row=(id,i)=>`<div class="tdrawseat38 ${reveal&&id===m.opener?"tfirst38":""}">${player(getPlayer(id))}
+    <div class="tfaces38"><div class="trdice38" id="td38-${i}"></div><b>${roll[i]+roll[i+1]}</b></div>
+    <div class="tbody38">${!reveal?(pos?t("Ponovni met","Reroll"):t("Met za žreb","Opening roll")):id===m.opener?t("Začne","Goes first"):t("Drugi na vrsti","Goes second")}</div></div>`;
+  return `<div class="tduel tdraw38">
+    <div class="tstage"><span>${stage(m.r,room.players.length)} · ${t("Žreb vrstnega reda","Draw for first turn")}</span><time id="td38-left"></time></div>
+    <div class="tdrawpair38">${row(m.a,0)}${row(m.b,2)}</div>
+    <div class="treason38">${reveal?t("Začne ","First up · ")+esc(getPlayer(m.opener).name):pos?t("Izenačeno. Oba mečeta znova.","A tie. Both players roll again."):t("Vsak vrže dve kocki. Začne nižja vsota.","Two dice each. Lowest total goes first.")}</div>
+    <p class="tguide38">${t("Izmenjujeta se po vsaki odigrani rundi. Čas začne teči po žrebu.","Take turns playing a full round each. The clock starts after the draw.")}</p>
+  </div>`;
+}
+function watchCard(){
+  const b=room.watch, m=lookup38(b), a=getPlayer(b.id), y=b.id===m.a?"a":"b", z=y==="a"?"b":"a", other=getPlayer(m[z]);
+  const score=s=>s.length?sumOf(s):"–";
+  const label=b.rolled.length?t("Vsota meta","Roll total"):t("Kocke","Dice");
+  return `<div class="tduel twatch38">
+    <div class="tstage"><span>${stage(m.r,room.players.length)} · ${t("Runda","Round")} ${b.round}/${room.rounds}</span><time id="t36-clock"></time></div>
+    <div class="tpair">
+      <div class="tactive38">${player(a)}<strong>${score(m["s"+y])}</strong></div>
+      <small>VS</small>
+      <div>${player(other)}<strong>${score(m["s"+z])}</strong></div>
+    </div>
+    <div class="tstatus38"><b>${t("Na potezi","On turn")} · ${esc(a.name)}</b><span>${mine(m)?t("Počakaj na svojo potezo","Wait for your turn"):t("V živo","Live")}</span></div>
+    <div class="twood">
+      <div class="tgrid" style="--n:${room.box===9?9:Math.ceil(room.box/2)}">
+        ${Array.from({length:room.box},(_,i)=>`<button type="button" class="${b.open.includes(i+1)?"":"tshut"}" disabled>${i+1}</button>`).join("")}
+      </div>
+      <div class="twell"><div class="dice" id="t36-tray"></div></div>
+      <div class="tread"><div>${label}<b>${sumOf(b.rolled)||b.dice}</b></div><div>${t("Pribitek","Penalty")}<b>+${fees[b.changes]}</b></div><div>${t("Preostanek","Remaining")}<b>${sumOf(b.open)+fees[b.changes]}</b></div></div>
+    </div>
+  </div>`;
+}
+function order38(m){
+  if(!m?.opener||!m.draws?.length)return "";
+  const first=getPlayer(m.opener), second=getPlayer(m.a===m.opener?m.b:m.a);
+  return `<p class="tguide38">${t("Vrstni red","Turn order")} · ${esc(first.name)} → ${esc(second.name)}</p>`;
+}
+function result38(){
+  const m=room.matches.filter(g=>mine(g)&&g.win&&!g.bye).at(-1);
+  if(!m)return "";
+  const me=m.a===room.me?"a":"b", opp=me==="a"?"b":"a", win=m.win===room.me;
+  const line=side=>{
+    const sc=m["s"+side]||[], p=getPlayer(m[side]);
+    return `<div class="tfin38 ${m.win===m[side]?"tgood38":""}">${player(p)}
+      <span class="tfinrounds38">${sc.map((n,i)=>"<span>R"+(i+1)+" <b>"+n+"</b></span>").join("")}</span>
+      <strong>${sc.length?sumOf(sc):"–"}</strong></div>`;
+  };
+  let note=m.forfeit?t("Predaja","Forfeit"):m.tie?t("Odločil je žreb","Decided by draw"):sumOf(m.sa)===sumOf(m.sb)?t("Odločilo je manj menjav","Fewer switches won"):t("Zmaga nižji seštevek","Lowest score wins");
+  const live=room.status==="playing"&&lost()&&room.paced;
+  const slots=10*room.matches.filter(g=>g.win===room.me&&!g.bye).length+(room.status==="done"&&win&&m.r===Math.ceil(Math.log2(room.players.length))?30:0);
+  return `<section class="trecap38" aria-label="${t("Tvoj rezultat","Your result")}">
+    <div class="tfinhead38"><span>${stage(m.r,room.players.length)} · ${win?t("Zmaga","Victory"):t("Poraz","Defeat")}</span><span>${t("Skupaj","Total")}</span></div>
+    ${line(me)}${line(opp)}
+    <div class="tfinfoot38"><span>${note} · ${t("Zmagovalec","Winner")} <bdi>${esc(getPlayer(m.win)?.name)}</bdi></span>
+    <span class="tmycoins38"><i class="tginko38" aria-hidden="true"></i>${t("Moji sloti","My slots")} <b>${slots}</b></span>
+    <div>${tag("recap",t("Moje runde","My rounds"),"tquiet")}
+      ${live?tag("spectate",follow38?t("Skrij prenos","Hide live match"):t("Spremljaj v živo","Watch live"),"tquiet"):""}
+    </div></div></section>`;
+}
+
 function panelHtml(){
   if(!room)return home();
   if(room.status==="lobby")return lobby();
-  if(room.status==="cancelled")return head("LiMATO",t("Turnir je preklican","Tournament cancelled"),"",tag("back",t("Nazaj","Back")));
-  if(room.board)return showBoard();
+  if(room.status==="cancelled")return head("LiMATO",t("Turnir je preklican","Tournament cancelled"),"",exits38());
+  if(room.board)return showBoard()+order38(current());
   const out=lost(),finished=room.status==="done",last=room.matches.filter(mine).at(-1);
-  const title=finished?t("Rezultati turnirja","Tournament results"):out?t("Tvoj nastop se je končal","Your run has ended"):last&&last.a&&last.b?t("Čakamo na drugi rezultat","Waiting for the other score"):t("Čakamo na tekmeca","Waiting for your opponent");
-  const desc=finished?detailsText()+"  ·  "+t("Igralcev ","Players ")+room.players.length:out?t("V živo lahko spremljaš pot do finala.","You can follow the remaining matches live."):t("Pusti stran odprto. Naslednji dvoboj se začne samodejno.","Keep this page open. Your next match starts automatically.");
-  return head((offline?t("Preizkus","Practice"):esc(room.code))+"  ·  "+(finished?t("Konec turnirja","Event complete"):last?stage(last.r,room.players.length):"LiMATO"),title,desc,finished||out?tag("back",finished?t("Nov turnir","New tournament"):t("Zapri","Close"),"primary"):tag("leave",t("Predaj","Forfeit"),"tquiet"));
+  const title=finished?t("Rezultati turnirja","Tournament results"):out?t("Tvoj dvoboj je končan","Your run has ended"):last&&last.a&&last.b?t("Čakamo na drugi rezultat","Waiting for the other score"):t("Čakamo na tekmeca","Waiting for your opponent");
+  const desc=finished?detailsText()+"  ·  "+t("Igralcev ","Players ")+room.players.length:out?t("Turnir se nadaljuje. Spodaj so vsi pari.","The tournament continues. See all matches below."):t("Pusti stran odprto. Naslednji dvoboj se začne samodejno.","Keep this page open. Your next match starts automatically.");
+  let top=head((offline?t("Preizkus","Practice"):esc(room.code))+"  ·  "+(finished?t("Konec turnirja","Event complete"):last?stage(last.r,room.players.length):"LiMATO"),title,desc,finished||out?exits38():tag("leave",t("Predaj","Forfeit"),"tquiet"));
+  if(finished||out||!ownLive())top+=result38();
+  if(!room.paced||finished||(out&&!follow38))return top;
+  const own=ownLive(),d=drawState();
+  if(own)top=d&&own.r>1?result38():"";
+  const middle=d?drawCard(d):room.watch?watchCard():`<p class="tguide38">${t("Osvežujem potek igre …","Updating match …")}</p>`;
+  const footer=own?`<div class="tbottom">${!d?order38(own):"<span></span>"}${tag("leave",t("Predaj","Forfeit"),"tquiet")}</div>`:"";
+  return top+`<div class="tplayer38">${middle}${footer}</div>`;
 }
+function paint38(d){
+  if(!d)return;
+  const key=[room.code,d.m.r,d.m.slot,d.pos].join("-");
+  const fresh=!d.reveal&&key!==lastSound&&d.left>1000;
+  if(fresh)window.LBCSound?.roll?.();
+  lastSound=key;
+  for(const i of [0,2])paintDice(q("td38-"+i),d.roll.slice(i,i+2),fresh);
+}
+function tick(){
+  const countdown=q("td38-left"),m=room?.paced&&ownLive();
+  if(countdown){
+    const d=drawState();
+    if(d)countdown.textContent=Math.max(0,Math.ceil(d.left/1000))+" s";
+    if(!d||d.left<=0)nextPoll=0;
+    return;
+  }
+  const clock=q("t36-clock"),board=room?.board||room?.watch;
+  if(!clock||!board?.deadline){if(m&&Date.parse(m.draw_until)<=now38()&&!room.watch&&!room.board)nextPoll=0;return}
+  const secs=Math.max(0,Math.ceil((Date.parse(board.deadline)-now38())/1000));
+  clock.textContent=String(Math.floor(secs/60)).padStart(2,"0")+":"+String(secs%60).padStart(2,"0");
+  clock.className=secs<=10?"tover":"";
+  if(!secs&&!pending){nextPoll=0;if(room.board)for(const e of panel.querySelectorAll(".tduel button:not(#t36-leave)"))e.disabled=true}
+}
+
+
 function paintDice(host,vals,animate){
   const reduced=matchMedia("(prefers-reduced-motion: reduce)").matches;
   host.replaceChildren(...vals.map(v=>{
@@ -881,12 +1219,6 @@ function selection(){
   q("t36-picked").className=n>sumOf(b.rolled)?"tover":"";
   panel.querySelectorAll("[data-tile]").forEach(el=>el.setAttribute("aria-pressed",picked.includes(+el.dataset.tile)));
   q("t36-close").disabled=!n||n!==sumOf(b.rolled);
-}
-function tick(){
-  const clock=q("t36-clock");if(!clock||!room?.board?.deadline)return;
-  const secs=Math.max(0,Math.ceil((Date.parse(room.board.deadline)-Date.now()-offset)/1000));
-  clock.textContent=String(Math.floor(secs/60)).padStart(2,"0")+":"+String(secs%60).padStart(2,"0");
-  clock.className=secs<=15?"tover":"";
 }
 function focusPlayArea(){
   requestAnimationFrame(()=>{
@@ -910,7 +1242,9 @@ function render(force=false){
   const b=room?.board, live=q("t36-live"), view=q("t36-results");
   panel.lang=lang();panel.dir="ltr";
   const oldDice=q("t36-dice")?.value;
-  const sig=JSON.stringify([lang(),room?.code,room?.status,b,room?.status==="lobby"?room.players:null,b?current():room?.matches.filter(mine),lastPoint]);
+  const following=!!room&&(!lost()||follow38);
+  const d=following?drawState():null;
+  const sig=JSON.stringify([lang(),room?.code,room?.status,b,following&&room?.watch,following,room?.rules38,d?.m.r,d?.m.slot,d?.pos,d?.reveal,room?.status==="lobby"?room.players:null,b?current():room?.matches.filter(mine),lastPoint]);
   if(force||sig!==lastCard){
     lastCard=sig;
     openRules=!!q("t36-rules")?.open;
@@ -919,6 +1253,23 @@ function render(force=false){
     q("t36-how").innerHTML=rules();
     const status=q("t36-flash");status.hidden=!lastPoint;status.textContent=lastPoint;
     if(!room)preview();
+    if(d)paint38(d);
+    if(following&&room?.paced&&room.watch&&!b){
+      const w=room.watch, tray=q("t36-tray");
+      if(tray){
+        const soundKey=[room.code,w.r,w.slot,w.id,w.round,w.rev].join("-");
+        if(w.rolled?.length){
+          const fresh=soundKey!==lastSound;
+          paintDice(tray,w.rolled,fresh);
+          if(fresh)window.LBCSound?.roll?.();
+          lastSound=soundKey;
+        }else{
+          const hint=document.createElement("span");
+          hint.className="twait";hint.textContent=t("Pripravlja met","Getting ready")+" · "+w.dice;
+          tray.append(hint);
+        }
+      }
+    }
     if(b){
       const tray=q("t36-tray");
       if(b.rolled.length)paintDice(tray,b.rolled,false);
@@ -931,13 +1282,14 @@ function render(force=false){
       selection();tick();
     }
   }
+  tick();
   view.hidden=!room?.matches?.length;
   if(!view.hidden)window.LBCTournamentView.render(view,room,lang());
-  else if(view.firstChild)view.replaceChildren();
+  else if(view.firstChild)window.LBCTournamentView.clear(view);
 }
 function delay(ms){return new Promise(resolve=>setTimeout(resolve,ms))}
 function reset(keep=false){
-  ++seq;const had=!!room;
+  ++seq;follow38=false;viewing=null;lastSound="";lastSave=0;const had=!!room;
   room=null;offline=false;picked=[];invite="";runId="";lastPoint="";lastCard="";
   if(had&&!keep)store(null);
   if(location.hash.startsWith("#turnir="))try{history.replaceState(null,"",location.pathname+location.search)}catch{}
@@ -954,21 +1306,29 @@ function diff(before,after,action){
   let txt="";
   if(m){
     const scores=m.a===after.me?m.sa:m.sb;
-    if(scores.length>=old.round)txt=(action==="roll"&&after.lastRoll?.length?t("Ni kombinacije za ","No move for ")+sumOf(after.lastRoll)+". ":(action==="close"?t("Vse številke zaprte! ","All tiles closed! "):""))+t("Runda ","Round ")+old.round+" · "+scores[old.round-1]+t(" t."," pts.");
+    const nr=2*(old.round-1)+(m.opener===after.me?1:2);
+    const late=m.timeouts?.includes(nr);
+    if(late)txt=t("Čas je potekel. ","Time is up. ")+t("Runda ","Round ")+old.round+" · "+scores[old.round-1]+t(" t."," pts.");
+    else if(scores.length>=old.round)txt=(action==="roll"&&after.lastRoll?.length?t("Ni kombinacije za ","No move for ")+sumOf(after.lastRoll)+". ":(action==="close"?t("Vse številke zaprte! ","All tiles closed! "):""))+t("Runda ","Round ")+old.round+" · "+scores[old.round-1]+t(" t."," pts.");
   }
-  const game=after.matches.find(x=>x.win&&(x.a===after.me||x.b===after.me)&&!before.matches.find(y=>x.r===y.r&&y.slot===x.slot)?.win);
+  const game=after.matches.slice().reverse().find(x=>!x.bye&&x.win&&(x.a===after.me||x.b===after.me)&&!before.matches.find(y=>x.r===y.r&&y.slot===x.slot)?.win);
   if(game){
     const won=game.win===after.me;
-    const end=won?(after.status==="done"?t("Pokal je tvoj!","You won the cup!"):t("Napreduješ!","You advance!")):t("Izpad v dvoboju.","Eliminated.");
-    const reason=game.forfeit?(offline?t("Predaja. ","Forfeit. "):t("Predaja ali iztek časa. ","Forfeit or timeout. ")):game.tie?t("Odločil je žreb. ","Decided by draw. "):"";
+    if(won&&!game.forfeit)txt+=" "+t("Dvoboj ","Match ")+sumOf(game.a===after.me?game.sa:game.sb)+" ∶ "+sumOf(game.a===after.me?game.sb:game.sa)+".";
+    const end=won?(after.status==="done"&&game.r===Math.ceil(Math.log2(after.players.length))?t("Pokal je tvoj!","You won the cup!"):t("Napreduješ!","You advance!")):t("Izpad v dvoboju.","Eliminated.");
+    const reason=game.forfeit?(after.paced||offline?t("Predaja. ","Forfeit. "):t("Predaja ali iztek časa. ","Forfeit or timeout. ")):game.tie?t("Odločil je žreb. ","Decided by draw. "):"";
     txt+=" "+reason+end;
   }
   return txt.trim();
 }
+function ownPairBefore(old){return old?.matches?.find(m=>!m.win&&m.a&&m.b&&(m.a===old.me||m.b===old.me))}
 function accept(data,action,before){
   if(!data.players&&before?.code===data.code&&data.version===before.version)data={...data,players:before.players,matches:before.matches};
   if(!Array.isArray(data.players)||!Array.isArray(data.matches))throw Error("LBC_INVALID");
-  const changed=before?.board?.rev!==data.board?.rev||before?.board?.r!==data.board?.r||before?.status!==data.status;
+  const resolved=before?.status==="playing"&&data.matches.some(x=>x.win&&!x.bye&&(x.a===data.me||x.b===data.me)&&!before.matches.find(y=>x.r===y.r&&y.slot===x.slot)?.win);
+  if(resolved){viewing=null;follow38=false}
+  if(viewing&&!data.board&&data.matches.some(m=>m.r===viewing.r&&m.slot===viewing.slot&&!m.win&&m.actor&&Date.parse(m.draw_until)>now38())&&!ownPairBefore(data))data.watch=null;
+  const changed=resolved||before?.board?.rev!==data.board?.rev||before?.board?.r!==data.board?.r||before?.status!==data.status;
   if(changed||!before){picked=[];lastPoint=""}
   if(action!=="get"||changed){
     const hint=diff(before,data,action);
@@ -977,7 +1337,11 @@ function accept(data,action,before){
   room=data;
   if(data.status==="cancelled"){store(null)}
   else if(action!=="leave"||offline){
-    if(offline)store(data.status==="done"?null:{code:"DEMO",runId,snapshot:data});
+    if(offline){
+      if(action!=="get"||changed||Date.now()-lastSave>3500){
+        store(data.status==="done"?null:{code:"DEMO",runId,snapshot:data});lastSave=Date.now();
+      }
+    }
     else if(action!=="get"||!before)store({code:data.code});
   }
   const me=getPlayer(room.me);
@@ -993,12 +1357,12 @@ function accept(data,action,before){
   if(!isPreview&&room.matches.length&&(lost()||room.status==="done"||action==="leave")){
     window.LBCArenaV060?.completedTournament(offline?runId:room.code);
   }
-  if(action==="leave"&&!offline){reset();return}
+  if(action==="leave"&&!offline&&!(before?.status==="playing"&&lost())){reset();return}
   if(invite&&data.code===invite){
     invite="";try{history.replaceState(null,"",location.pathname+location.search)}catch{}
   }
   render();
-  if(!before||before.status!==room.status||(!before.board&&room.board)||(!room.board&&before.board)||(lastPoint&&room.board&&before?.board?.rev!==room.board.rev))focusPlayArea();
+  if(!before||resolved||(before.status!==room.status&&!(room.status==="done"&&lost()))||(!ownPairBefore(before)&&ownLive())||(!before.board&&room.board)||(!room.board&&before.board)||(lastPoint&&room.board&&before?.board?.rev!==room.board.rev))focusPlayArea();
 }
 function errorText(e){
   const msg=e?.message||String(e);
@@ -1011,6 +1375,7 @@ function errorText(e){
     LBC_HOST:t("To lahko stori le gostitelj.","Only the host can do this."),
     LBC_ROSTER:t("Seznam prijav se je spremenil. Preveri nova prosta mesta in znova potrdi žreb.","The player list has changed. Check the open seats and confirm the draw again."),
     LBC_MIN:t("Za začetek potrebujemo vsaj štiri igralce.","At least four players are needed."),
+    LBC_TURN:t("Na potezi je tekmec. Osvežujem igro.","Your opponent is playing. Refreshing the board."),
     LBC_STALE:t("Plošča se je spremenila. Osvežujem stanje.","Board changed. Refreshing."),
     LBC_MOVE:t("Ta poteza ni dovoljena.","That move is not allowed.")};
   if(e?.code==="PGRST202"||msg.includes("lbc_t36")||e?.code==="42883")return t("Spletni turnir še ni nameščen. Skrbnik naj v Supabase zažene turnir.sql. Preizkus deluje ločeno.","The host needs to install turnir.sql in Supabase. Practice is available separately.");
@@ -1028,11 +1393,12 @@ async function run(action,args={},demo=offline){
   const release=()=>{if(!old&&!room&&!demo&&!isPreview)q("playMode").disabled=q("name").disabled};
   if(!room&&demo&&action==="create")runId="practice-"+Date.now()+"-"+Math.random().toString(36).slice(2);
   if(old){args.code=old.code;if(old.board)args.rev=old.board.rev;if(old.version!=null&&["get","roll","switch","close","start","start_ai"].includes(action))args.version=old.version}
+  if(action==="get"&&viewing)args.watch=viewing;
   if(poll)net=id;
   try{
     const reply=demo?window.LBCTournamentDemo.act(old,action,args):await window.LBCArenaDB.tournament(action,args);
     if(seq!==id||!isActive())return;
-    if(reply.serverNow)offset=Date.parse(reply.serverNow)-Date.now();
+    if(reply.serverNow)offset=demo?0:Date.parse(reply.serverNow)-Date.now();
     if(action==="roll"&&reply.lastRoll?.length&&q("t36-tray")){
       paintDice(q("t36-tray"),reply.lastRoll,true);
       window.LBCSound?.roll?.();
@@ -1069,7 +1435,7 @@ async function run(action,args={},demo=offline){
     if(!poll){pending=false;panel.classList.remove("tacting");panel.removeAttribute("aria-busy")}
     release();
     if(net===id)net=0;
-    if(id===seq)nextPoll=Date.now()+(err?4000:!room?.board?2600:7000);
+    if(id===seq)nextPoll=Date.now()+(err?2100:room?.paced?(offline?380:room.board?2800:lost()&&!follow38?1700:room.watch?710:1000):!room?.board?2400:6000);
   }
 }
 function start(kind){
@@ -1086,6 +1452,9 @@ function start(kind){
     return run("join",{...args,code:v},false);
   }
   if(!q("t36-size").reportValidity())return;
+  if(kind==="demo"){
+    try{args.cut=Math.min(5,Math.floor((Number(localStorage.getItem("lbc-completed-games"))||0)/1000))}catch{}
+  }
   run("create",{...args,size:+preset,box:+q("mode").value,rounds:+q("rounds").value},kind==="demo");
 }
 async function onClick(e){
@@ -1104,6 +1473,19 @@ async function onClick(e){
     return;
   }
   if(["demo","host","join"].includes(id))return start(id);
+  if(id==="arena"){toArena();return}
+  if(id==="spectate"){
+    follow38=!follow38;if(!follow38)viewing=null;nextPoll=0;render(true);
+    if(follow38)q("t36-live").querySelector(".tplayer38")?.scrollIntoView({block:"start"});
+    else q("t36-results").scrollIntoView({block:"start"});
+    return;
+  }
+  if(id==="recap"){
+    q("t36-results").querySelector('[data-tab="games"]').click();
+    const person=q("t36-results").querySelector('[data-pick="person"]');
+    person.value=String(room.me);person.dispatchEvent(new Event("change",{bubbles:true}));
+    q("t36-results").scrollIntoView({block:"start"});return;
+  }
   if(id==="back"){reset();return}
   if(id==="resume"&&read()?.code)return run("get",{code:read().code},false);
   if(!room)return;
@@ -1124,8 +1506,9 @@ async function onClick(e){
     if(confirm(fillMessage(room.players.length,room.size)))return run("start_ai");
     return;
   }
-  if(id==="begin")return run("start");
+  if(id==="begin"&&room.rules38)return run("start");
   if(!room.board)return;
+  if(room.board.deadline&&now38()>=Date.parse(room.board.deadline)){nextPoll=0;return}
   if(id==="roll")return run("roll");
   if(id==="switch")return run("switch",{dice:+q("t36-dice").value});
   if(id==="close")return run("close",{tiles:picked.slice()});
@@ -1158,7 +1541,21 @@ function boot(){
   panel=document.createElement("section");panel.id="t36";panel.hidden=true;
   panel.innerHTML='<p id="t36-msg" role="status" hidden></p><p id="t36-flash" role="status" hidden></p><div id="t36-live"></div><div id="t36-results" hidden></div><div id="t36-how"></div>';
   q("extrasMount").after(panel);
-  panel.addEventListener("click",onClick);
+  panel.addEventListener("click",e=>{
+    const button=e.target.closest("[data-game],[data-watch38]");
+    if(button&&room?.paced&&room.status==="playing"&&!ownLive()){
+      const [r,slot]=(button.dataset.game||button.dataset.watch38).split("-").map(Number);
+      const m=room.matches.find(g=>g.r===r&&g.slot===slot);
+      if(m?.actor&&!m.win){
+        viewing={r,slot};nextPoll=0;
+        if(button.dataset.watch38){
+          follow38=true;room.watch=null;render(true);
+          panel.querySelector(".tplayer38")?.scrollIntoView({block:"start"});
+        }
+      }
+    }
+    onClick(e);
+  });
   q("help")?.addEventListener("click",gameHelp);
   panel.addEventListener("keydown",ev=>{
     if(ev.key==="Enter"&&ev.target.id==="t36-code"){ev.preventDefault();q("t36-join")?.click()}
@@ -1185,8 +1582,9 @@ function boot(){
           return;
         }
         try{
-          if(previous.code==="DEMO"&&previous.snapshot?.code==="DEMO"&&previous.snapshot?.status==="playing"&&previous.snapshot.board){
-            offline=true;runId=previous.runId;accept(previous.snapshot,"resume",null)
+          if(previous.code==="DEMO"&&previous.snapshot?.code==="DEMO"&&previous.snapshot?.status==="playing"&&previous.snapshot.paced){
+            offline=true;runId=previous.runId;
+            accept(window.LBCTournamentDemo.act(previous.snapshot,"get",{code:"DEMO"}),"resume",null)
           }else if(codeRx.test(previous.code))run("get",{code:previous.code},false);
         }catch{store(null);reset()}
       };resume();
@@ -1195,8 +1593,9 @@ function boot(){
   setInterval(()=>{
     if(!isActive()||!room||document.hidden)return;
     tick();
-    if(!offline&&["playing","lobby"].includes(room.status)&&!pending&&!net&&Date.now()>=nextPoll)run("get");
-  },400);
+    if(!pending&&room.paced&&!room.board&&!room.watch&&room.status==="playing")render();
+    if(["playing","lobby"].includes(room.status)&&!pending&&!net&&Date.now()>=nextPoll)run("get");
+  },200);
   document.addEventListener("visibilitychange",()=>{if(!document.hidden)nextPoll=0});
   window.addEventListener("hashchange",()=>{
     if(room||pending)return;
