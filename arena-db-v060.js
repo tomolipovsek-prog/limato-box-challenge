@@ -308,7 +308,25 @@ async function logModeration(category){
   if(error) console.warn("LiMATO moderation log:",error.message);
 }
 
+// Tournaments use the existing Arena session and never accept client scores.
+async function tournament(action,args){
+  const controller=new AbortController();
+  let timer;
+  const timeout=new Promise((_,reject)=>{
+    timer=setTimeout(()=>{controller.abort();reject(new Error("Tournament request timed out"))},20000);
+  });
+  try {
+    await Promise.race([ensureAuth(),timeout]);
+    if(controller.signal.aborted)throw new Error("Tournament session timed out");
+    const request=sb.rpc("lbc_t36",{p_action:action,p_args:args}).abortSignal(controller.signal);
+    const {data,error}=await Promise.race([request,timeout]);
+    if(error)throw error;
+    if(!data?.code)throw new Error("Missing tournament state");
+    return data;
+  }finally{clearTimeout(timer)}
+}
 window.LBCArenaDB={
+  tournament,
   configured,
   ensureAuth,
   getUser,

@@ -3,7 +3,7 @@
 (function(){
   "use strict";
 
-  const V="0.6.35";
+  const V="0.6.37";
   const TRIAL_LIMIT=7;
   const TIME_BY_BOX={9:40,12:45,15:50,18:60};
   const LS={
@@ -1858,5 +1858,17 @@
   }
 
   window.addEventListener("load",boot,{once:true});
-  window.LBCArenaV060={version:V,arena,accountReady,completedMatch,openRegister:openRegisterModal,openCommunity:openCommunityModal};
+  // One finished tournament uses one guest game. Never use Solo's score here.
+  function completedTournament(key){
+    try{
+    const countedKey="lbc-t36-counted";
+    let past=[];
+    try{past=JSON.parse(localStorage.getItem(countedKey)||"[]")}catch{}
+    if(!key||!Array.isArray(past)||past.includes(key))return;
+    localStorage.setItem(countedKey,JSON.stringify([...past.slice(-127),key]));
+    localStorage.setItem("lbc-completed-games",String(rawCompleted()+1));
+    void syncProfileCount().catch(()=>{});
+    }catch{ /* Local storage may be unavailable. Still show the results. */ }
+  }
+  window.LBCArenaV060={version:V,arena,accountReady,completedMatch,completedTournament,readyForNext,openRegister:openRegisterModal,openCommunity:openCommunityModal};
 })();
