@@ -3,7 +3,7 @@
 (function(){
   "use strict";
 
-  const V="0.6.38";
+  const V="0.6.39";
   const TRIAL_LIMIT=7;
   const TIME_BY_BOX={9:40,12:45,15:50,18:60};
   const LS={
@@ -68,7 +68,7 @@
   }
   function playerLabel(p){
     const c=countryOf(p), name=window.LBCIdentity?.displayName(c);
-    return '<span class="vg-mark">'+flagHTML(p)+(name?'<span class="vg-land">'+esc(name)+'</span>':"")+'</span>'+'<span class="v0622-playerName">'+esc(p?.nickname||"–")+'</span>';
+    return '<span class="vg-mark">'+flagHTML(p)+(name?'<span class="vg-land pi39land"><bdi>'+esc(name)+'</bdi></span>':"")+'</span>'+'<span class="v0622-playerName">'+esc(p?.nickname||"–")+(window.LBCPi39?.badge("arena",p?.seat)||"")+'</span>';
   }
   function scoreOf(p){const rs=Array.isArray(p.round_scores)?p.round_scores:[];return rs.reduce((a,b)=>a+Number(b||0),0);}
   function completedRounds(p,rounds){
@@ -841,6 +841,7 @@
          arena.account.user_metadata?.lbc_country_code!==who.countryCode)
         throw new Error(word("Shranjevanje ni potrjeno. Osveži igro.","Save not confirmed. Reload the page."));
       arena.permanent=true;
+      window.LBCPi39?.refresh();
       complete=true;
     }catch(e){
       regMessage(e?.message||word("Poskusi znova.","Please try again."),"bad");
@@ -1040,6 +1041,7 @@
       arena.userId=data.userId;arena.states=switchBook.receive(id,data.states);
       arena.user=arena.players.find(p=>p.owner_id===data.userId);
       if(!arena.user){await exitMatch();return;}
+      window.LBCPi39?.arena(id,m.status);
       if(m.status==="abandoned"){
         await exitMatch();setArenaStatus(tx("leaving"),"warn");return;
       }
@@ -1302,7 +1304,7 @@
         return '<li'+(n?' class="lbc-changed"':'')+'><span>R'+(i+1)+'</span><b>'+
           (n==null?'–':n+'×')+'</b><span>'+fee+'</span></li>';
       }).join("");
-      return '<section><h4>'+esc(p.nickname)+(p.owner_id===arena.userId?" · "+esc(tx("you")):"")+'</h4>'+
+      return '<section><h4>'+playerLabel(p)+(p.owner_id===arena.userId?" · "+esc(tx("you")):"")+'</h4>'+
         '<ol style="--n:'+rounds+'">'+cells+'</ol></section>';
     }).join("");
     panel.innerHTML='<summary>'+word("Menjave po rundah","Changes by round")+'</summary>'+
@@ -1445,6 +1447,7 @@
     const m=arena.match;if(!m)return;
     const current=arena.players.find(p=>p.seat===m.current_seat);
     q("arenaTurnName").innerHTML=m.status==="playing"&&current?playerLabel(current):"–";
+    window.LBCPi39?.fitArena();
     window.LBCArenaV060.updateHint?.();
     renderDraw(m);
     q("arenaRoundValue").textContent=`${m.current_round}/${m.rounds}`;
@@ -1454,7 +1457,7 @@
       const score=scoreOf(p);
       const classes=["v060-player",p.owner_id===arena.userId?"me":"",p.seat===m.current_seat&&m.status==="playing"?"current":""].filter(Boolean).join(" ");
       const state=p.status==="finished"?word("končal","finished"):p.status==="abandoned"?word("odstopil","withdrew"):`${rs.length}/${m.rounds}`;
-      return `<div class="${classes}"><div class="v0622-playerLabel">${playerLabel(p)} ${p.owner_id===arena.userId?"· "+tx("you"):""}</div><small>#${i+1} · ${state} · ${score}</small></div>`;
+      return `<div class="${classes}"><div class="v0622-playerLabel">${playerLabel(p)}</div><small>#${i+1} ${p.owner_id===arena.userId?"· "+tx("you"):""} · ${state} · ${score}</small></div>`;
     }).join("");
 
     const key=arena.matchId+":"+m.current_round+":"+m.current_seat;
@@ -1720,6 +1723,7 @@
     }else{
       if(arena.active||s.active||s.results.length!==s.rounds||countedResults.has(s.results))return;
       countedResults.add(s.results);
+      if(mode==="ai"&&q("aiOpponentTotal")) window.LBCPi39?.localMatch(s.results.reduce((n,x)=>n+x,0),Number(q("aiOpponentTotal").textContent));
     }
     const before=rawCompleted();
     const scores=mode==="arena"?arena.user.round_scores:s.results;
@@ -1752,6 +1756,7 @@
   }
 
   async function exitMatch(){
+    window.LBCPi39?.clear("arena");
     clearTimeout(arena.startTimer);clearTimeout(arena.submitTimer);clearTimeout(arena.snapshotTimer);
     arena.startTimer=null;arena.submitTimer=null;arena.snapshotTimer=null;arena.pending=null;
     resetDraw();lockArena(false);arena.serverOffset=0;
@@ -1830,6 +1835,7 @@
         window.LBCIdentity.restore(restored,knownCountry(user)?user.user_metadata.lbc_country_code:"");
       }else window.LBCIdentity.resetChoice();
       arena.accountLoaded=true;
+      window.LBCPi39?.refresh();
       refreshGate();
       if(!q("name").disabled)q("start").disabled=false;
       if(incomplete()||needsRegistration())openRegisterModal();

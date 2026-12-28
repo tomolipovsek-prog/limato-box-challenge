@@ -13,7 +13,7 @@
   <meta property="og:description" content="Številke. Logika. Strategija. Kanček sreče. LiMATO Arena je odprta.">
   <meta property="og:image" content="https://tomolipovsek-prog.github.io/limato-box-challenge/app-icon.png">
   <meta property="og:url" content="https://tomolipovsek-prog.github.io/limato-box-challenge/">
-  <title>LiMATO Box Challenge v0.6.38</title>
+  <title>LiMATO Box Challenge v0.6.39</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon-192.png">
   <link rel="apple-touch-icon" href="icon-192.png">
@@ -57,7 +57,7 @@
 </style>
 
 <link rel="stylesheet" href="vega.css?v=0629">
-<link rel="stylesheet" href="turnir.css?v=0638">
+<link rel="stylesheet" href="turnir.css?v=0639">
 </head>
 <body>
 <main class="app">
@@ -66,7 +66,7 @@
       <div class="brandWrap">
         <div class="vg-eyebrow" id="salon">Salon Jurija Vege</div>
         <h1><span>LiMATO</span> Box Challenge</h1>
-        <p>Arena Beta v0.6.38</p>
+        <p>Arena Beta v0.6.39</p>
         <button type="button" id="v626Register" hidden>Ustvari račun</button>
       </div>
     </header>
@@ -101,10 +101,22 @@
       <button id="start" disabled class="primary" data-t="start">ZAČNI TEKMO</button>
     </section>
     <p id="identityError" role="alert" hidden></p>
+    <details id="pi39" hidden>
+      <summary id="pi39brief"></summary>
+      <div class="pi39info">
+        <div id="pi39rows"></div>
+        <div>
+          <div id="pi39how"></div>
+          <p id="pi39issue" role="status" hidden></p>
+          <button type="button" id="pi39again"></button>
+        </div>
+      </div>
+    </details>
+
     <div id="extrasMount"></div>
 
     <section class="strip">
-      <span><b data-t="player">Igralec</b>: <i id="player">–</i><span id="vgPlayer" hidden></span></span>
+      <span><b data-t="player">Igralec</b>: <i id="player">–</i><span id="pi39Strip" class="pi39-field" hidden></span><span id="vgPlayer" hidden></span></span>
       <span><b data-t="round">Runda</b>: <i id="round">–</i></span>
       <span><b data-t="dice">Kocke</b>: <i id="diceCount">–</i></span>
       <span><b data-t="penalty">Pribitek</b>: <i id="penalty">0</i></span>
@@ -172,12 +184,12 @@
 <script src="vega.js?v=0627"></script>
 <script src="supabase-config.js?v=063"></script>
 <script type="module" src="backend.js?v=0617"></script>
-<script type="module" src="arena-db-v060.js?v=0638"></script>
+<script type="module" src="arena-db-v060.js?v=0639"></script>
 <script src="vega-audio.js?v=0631"></script>
-<script src="arena-v060.js?v=0638"></script>
-<script src="arena-v061-patch.js?v=0638"></script>
+<script src="arena-v060.js?v=0639"></script>
+<script src="arena-v061-patch.js?v=0639"></script>
 <script src="arena-v062-patch.js?v=0617"></script>
 <script src="arena-v063-ai-challenge.js?v=0630"></script>
-<script src="turnir.js?v=0638"></script>
+<script src="turnir.js?v=0639"></script>
 </body>
 </html>

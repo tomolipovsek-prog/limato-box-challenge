@@ -1,4 +1,4 @@
-// LiMATO Box Challenge v0.6.34 — Arena/Supabase data layer.
+// LiMATO Box Challenge v0.6.39 — Arena/Supabase data layer.
 // Uses its own persisted auth storage so the proven v0.5 Invite Room remains untouched.
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
@@ -325,7 +325,20 @@ async function tournament(action,args){
     return data;
   }finally{clearTimeout(timer)}
 }
+async function read39(name,params,expected){
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),9000);
+  try{
+    const {data:sessionInfo,error:sessionError}=await sb.auth.getSession();
+    if(sessionError||!expected||sessionInfo?.session?.user?.id!==expected)throw sameIdError();
+    const {data,error}=await sb.rpc(name,params).abortSignal(controller.signal);
+    if(error)throw error;
+    return data;
+  }finally{clearTimeout(timer)}
+}
+
 window.LBCArenaDB={
+  rating39:(expected)=>read39("lbc_rating39",{},expected),
+  field39:(source,game,expected)=>read39("lbc_field39",{p_source:source,p_game:game},expected),
   tournament,
   configured,
   ensureAuth,

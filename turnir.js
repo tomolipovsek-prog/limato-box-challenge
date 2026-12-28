@@ -1,3 +1,305 @@
+/* LiMATO Box Challenge 0.6.39 • Shared identity for play, results and the draw. */
+(() => {
+"use strict";
+function locale39() {
+  return document.getElementById("lang")?.value || document.documentElement.lang || "sl";
+}
+function country39(raw) {
+  const code=String(raw || "").toUpperCase();
+  const label=window.LBCIdentity?.displayName?.(code);
+  if(label) return label;
+  if(/^[A-Z]{2}$/.test(code)){
+    try {
+      const native=new Intl.DisplayNames([locale39()],{type:"region",fallback:"none"}).of(code);
+      if(native) return native;
+    } catch {}
+  }
+  return code || (locale39()==="sl" ? "Država ni znana" : "Country unknown");
+}
+function person39(p,cls,esc){
+  const c=String(p.country||"").toUpperCase(), i=window.LBCIdentity?.codes?.indexOf(c)??-1;
+  const name=esc(p.name), country=esc(country39(c));
+  const flag=i<0 ? '<span aria-hidden="true" class="t36unknown">◎</span>' :
+    '<span class="v0622-flag" aria-hidden="true" title="'+country+'" style="background-position:-'+i%16*32+'px -'+Math.floor(i/16)*24+'px"></span>';
+  return '<span class="'+cls+' tperson39">'+flag+
+    '<span class="tnick39"><bdi class="tname39" title="'+name+'">'+name+'</bdi>'+
+    (window.LBCPi39?.badge('tournament',p.id)||"")+'</span>'+
+    '<span class="tland39" lang="'+esc(locale39())+'" title="'+country+'"><bdi>'+country+'</bdi></span></span>';
+}
+
+// Measure before the bracket zoom transform. Only a name wider than its cell
+// needs fitting. Leave the score, flag and nickname at their normal sizes.
+const queued39=new Set();
+let frame39=0;
+function fit39(root){
+  if(!root) return;
+  queued39.add(root);
+  if(frame39) return;
+  frame39=requestAnimationFrame(()=>{
+    frame39=0;
+    const edits=[];
+    for(const host of queued39){
+      if(!host.isConnected || host.hidden)continue;
+      for(const row of host.querySelectorAll(".tland39,.pi39land")){
+        const text=row.firstElementChild, available=row.clientWidth, natural=text.offsetWidth;
+        if(!available||!natural)continue;
+        const scale=natural<=available?"":"scaleX("+((available-1)/natural).toFixed(4)+")";
+        if(text.style.transform!==scale) edits.push([text,scale]);
+      }
+    }
+    queued39.clear();
+    for(const [text,scale] of edits) text.style.transform=scale;
+  });
+}
+function fitArena(){fit39(document.getElementById("arenaPanel"))}
+function refit39(){fit39(document.getElementById("t36"));fitArena()}
+document.addEventListener("toggle",e=>{if(e.target.open&&e.target.closest("#arenaPanel"))fitArena()},true);
+window.addEventListener("resize",refit39,{passive:true});
+document.fonts?.ready.then(refit39);
+document.fonts?.addEventListener?.("loadingdone",refit39);
+
+
+function coin39(){
+  const title=locale39()==="sl"?"Povečaj LiMATO slot":"Enlarge LiMATO slot";
+  return '<button type="button" class="tslot39" aria-haspopup="dialog" title="'+title+'" aria-label="'+title+'"><i class="tginko38" aria-hidden="true"></i></button>';
+}
+function showSlot39(){
+  let popup=document.getElementById("tSlotView39");
+  if(!popup){
+    popup=document.createElement("dialog");
+    popup.id="tSlotView39";
+    popup.setAttribute("aria-label","LiMATO");
+    popup.innerHTML='<i class="tginko38" aria-hidden="true"></i><button type="button" autofocus></button>';
+    document.body.append(popup);
+    popup.addEventListener("click",()=>popup.close());
+  }
+  popup.lastElementChild.textContent=locale39()==="sl"?"Zapri":"Close";
+  if(!popup.open)popup.showModal();
+}
+
+
+/* LiMATO π. Online balances come only from the authenticated read-only RPCs.
+ * Training is a separate local record, never uploaded. */
+(() => {
+"use strict";
+const q=id=>document.getElementById(id);
+const sl=()=>q("lang")?.value==="sl", t=(s,e)=>sl()?s:e;
+const fmt=n=>Number.isFinite(n)?n.toFixed(2).replace(".",sl()?",":".").replace("-","−"):"…";
+const score=(w,l)=>(5+314*(w-l))/100;
+const me=()=>window.LBCArenaV060?.arena?.account?.id||"";
+const db=()=>window.LBCArenaDB;
+let personal=null, user="", unavailable=false, serial=0, practice=false, tournament=null, refreshing=false;
+const group=()=>({id:"",sig:"",map:{},own:0,version:0,fail:false,waiting:false,again:false,stamp:0});
+const views={arena:group(),tournament:group()};
+function tone(n){return !Number.isFinite(n)?"":n<0?"negative":n>.05?"positive":"base"}
+function badge(kind,id){
+  if(!Number.isInteger(id)||id<1)return "";
+  const rec=views[kind],value=rec.map[id];
+  return '<span class="pi39-field" data-seat="'+id+'" data-kind="'+kind+'" data-tone="'+tone(value)+
+    '" title="'+t("Rating igralca","Player rating")+'">π '+(rec.fail&&!Number.isFinite(value)?"–":fmt(value))+'</span>';
+}
+function paintField(kind){
+  const rec=views[kind];
+  document.querySelectorAll('.pi39-field[data-kind="'+kind+'"]').forEach(el=>{
+    const v=rec.map[el.dataset.seat], str="π "+(rec.fail&&!Number.isFinite(v)?"–":fmt(v));
+    if(el.textContent!==str)el.textContent=str;
+    if(el.dataset.tone!==tone(v))el.dataset.tone=tone(v);
+  });
+  refit39();
+}
+const cache=new Map();
+const localKey=()=>"lbc-practice-39-"+(me()||"guest");
+function training(){
+  const key=localKey();
+  try{
+    const v=JSON.parse(localStorage.getItem(key));
+    if(v&&Number.isSafeInteger(v.wins)&&Number.isSafeInteger(v.losses)&&v.wins>=0&&v.losses>=0&&typeof v.runs==="object"&&v.runs)return v;
+  }catch{}
+  return cache.get(key)||{wins:0,losses:0,runs:{}};
+}
+function writeLocal(v){
+  const k=localKey();
+  cache.set(k,v);
+  try{localStorage.setItem(k,JSON.stringify(v))}catch{}
+}
+function localMatch(human,ai){
+  if(!Number.isFinite(human)||!Number.isFinite(ai)||human===ai)return;
+  const v=training();
+  if(human<ai)v.wins++;else v.losses++;
+  writeLocal(v); paint();
+}
+function practiceBadge(target,id,value){
+  if(!q(target))return;
+  let node=q(id);
+  if(!node){
+    node=document.createElement("span");
+    node.id=id;
+    node.className="pi39-field";
+    q(target).after(node);
+  }
+  node.title=t("Rating treninga","Practice rating");
+  node.textContent="π "+fmt(value);
+  node.dataset.tone=tone(value);
+}
+function practiceDisplay(l){
+  if(q("playMode")?.value!=="ai")return;
+  practiceBadge("aiHumanName","pi39Practice",score(l.wins,l.losses));
+  const decided=!!q("aiVerdict")?.textContent?.trim();
+  const d=decided?Math.sign(Number(q("aiHumanTotal")?.textContent)-Number(q("aiOpponentTotal")?.textContent)):0;
+  practiceBadge("aiOpponentName","pi39Computer",score(d>0?1:0,d<0?1:0));
+}
+function localDraw(data,run){
+  const record=training(),field={},id=data.me;
+  let count=0;
+  for(const p of data.players)field[p.id]=5;
+  for(const m of data.matches){
+    if(m.bye||!m.win||!m.a||!m.b)continue;
+    const loss=m.a===m.win?m.b:m.a;
+    field[m.win]+=314;field[loss]-=314;
+    if((m.a===id||m.b===id)&&++count>(record.runs[run]||0)){
+      if(m.win===id)record.wins++;else record.losses++;
+    }
+  }
+  if(count>(record.runs[run]||0)){record.runs[run]=count;writeLocal(record)}
+  for(const k in field)field[k]/=100;
+  field[id]=score(record.wins,record.losses);
+  return field;
+}
+function paint(){
+  const panel=q("pi39");
+  if(!panel)return;
+  const mode=q("playMode")?.value;
+  const local=(mode==="tournament"&&practice)||mode==="ai";
+  const l=training(),stat=local?l:personal;
+  practiceDisplay(l);
+  const points=local?score(l.wins,l.losses):stat?.rating;
+  const flag=views[mode]?.fail;
+  const active=mode==="tournament"?tournament:mode==="arena"?views.arena.id:null;
+  panel.hidden=mode!=="arena"&&mode!=="tournament"&&mode!=="ai";
+  const title=local?t("Trening","Practice"):t("Moj rating","My rating");
+  const strip=q("pi39Strip");
+  if(strip){
+    strip.hidden=panel.hidden||!Number.isFinite(points);
+    strip.dataset.tone=tone(points);
+    strip.textContent="π "+fmt(points);
+    strip.title=title;
+  }
+  const val=(num)=>num==null?"–":num;
+  const line=(name,w,l)=>'<tr><th scope="row">'+name+'</th><td>'+val(w)+'</td><td>'+val(l)+'</td></tr>';
+  const labels=q("pi39brief");
+  labels.innerHTML='<span class="pi39-main"><b>π</b> '+title+' <strong data-tone="'+tone(points)+'">'+
+    (unavailable&&!local&&points==null?"–":fmt(points))+'</strong></span><span class="pi39-wl">'+
+    t("Zmage","Wins")+' <b>'+val(stat?.wins)+'</b><i>·</i>'+t("Porazi","Losses")+' <b>'+val(stat?.losses)+'</b></span>'+
+    ((!local&&(unavailable||flag))?'<span class="pi39warn">'+t("Preveri povezavo","Check connection")+'</span>':'');
+  q("pi39rows").innerHTML='<table><thead><tr><th>'+t("Spletni rating","Online rating")+' π '+(unavailable&&!personal?"–":fmt(personal?.rating))+'</th><th>'+t("Zmage","Wins")+'</th><th>'+t("Porazi","Losses")+'</th></tr></thead><tbody>'+
+    line(t("Arena","Arena"),personal?.arena_wins,personal?.arena_losses)+
+    line(t("Turnirski dvoboji","Tournament duels"),personal?.tournament_wins,personal?.tournament_losses)+
+    line(t("Skupaj na spletu","Online total"),personal?.wins,personal?.losses)+
+    line(t("Trening","Practice")+" · π "+fmt(score(l.wins,l.losses)),l.wins,l.losses)+'</tbody></table>';
+  q("pi39how").innerHTML=t(
+    "<b>Od 28. 12. 2026</b> · Začetni rating je 0,05. Za vsako zmago dobiš 3,14 točke, za vsak poraz jih izgubiš 3,14. Rating lahko pade pod ničlo. V Areni je prvo mesto zmaga, tudi če si ga deliš. Vse nižje uvrstitve štejejo za poraz. Na turnirju šteje vsak odločen dvoboj, tudi predaja. Prost prehod ne šteje.",
+    "<b>From 28 Dec 2026</b> · Start at 0.05. Each win adds 3.14 and each loss subtracts 3.14. Ratings can go below zero. First place in the Arena, including shared first, counts as a win. Other places count as losses. Every decided tournament duel counts, including forfeits. Byes do not count.")+
+    '<p>'+t("Rating ob imenu vidijo soigralci. Računalniški igralci začnejo vsak dogodek z 0,05. Trening in način Proti AI se beležita ločeno od spleta na tej napravi. Točke in sloti so brez denarne vrednosti.",
+    "Participants see your rating next to your name. Computer players start each event at 0.05. Practice and AI Challenge are kept separate from online results on this device. Points and slots have no cash value.")+'</p>';
+  const note=q("pi39issue");
+  note.hidden=!unavailable&&(!flag||!active);
+  note.textContent=t("Spletnega ratinga ni bilo mogoče osvežiti. Preveri povezavo in namestitev posodobitve Supabase v0.6.39.",
+                     "Online ratings could not be refreshed. Check your connection and the Supabase v0.6.39 update.");
+  q("pi39again").textContent=t("Osveži rating","Refresh rating");
+  q("pi39again").disabled=refreshing;
+}
+async function personalRead(){
+  const id=me(),db39=db();
+  if(!id||!db39?.rating39||window.LBCT36Preview)return;
+  const epoch=++serial;
+  if(id!==user){user=id;personal=null;unavailable=false}
+  refreshing=true;
+  try{
+    const r=await db39.rating39(id);
+    if(epoch!==serial||id!==me())return;
+    if(!r||!["rating","wins","losses","tournament_wins","tournament_losses","arena_wins","arena_losses"].every(k=>Number.isFinite(r[k])))throw Error();
+    personal=r;unavailable=false;
+  }catch{
+    if(epoch===serial)unavailable=true;
+  }finally{
+    if(epoch===serial){refreshing=false;paint()}
+  }
+}
+async function pull(kind,rec){
+  if(!rec.id||rec.practice||!db()?.field39||!me())return;
+  if(rec.waiting){rec.again=true;return}
+  rec.waiting=true;rec.stamp=Date.now();
+  const version=rec.version;
+  try{
+    const data=await db().field39(kind,rec.id,me());
+    if(!data||Array.isArray(data)||typeof data!=="object"||!Object.keys(data).length||!Object.values(data).every(Number.isFinite))throw Error();
+    if(views[kind]===rec&&rec.version===version){rec.map=data;rec.fail=false}
+  }catch{
+    if(views[kind]===rec&&rec.version===version){rec.map={};rec.fail=true}
+  }finally{
+    rec.waiting=false;
+    if(views[kind]===rec){
+      if(rec.again){rec.again=false;pull(kind,rec)}
+      else {paintField(kind);paint()}
+    }
+  }
+}
+function sync(kind,id,sig){
+  let r=views[kind];
+  if(r.id!==id){r=views[kind]=group();r.id=id}
+  if(r.sig===sig){if(r.fail&&!r.waiting&&Date.now()-r.stamp>15000)pull(kind,r);return}
+  r.sig=sig;r.version++;
+  pull(kind,r);
+}
+function tour(data,demo,run,ownChanged){
+  tournament=data.code;practice=demo;
+  if(demo){
+    const v=views.tournament;
+    const sig=run+":"+data.matches.filter(m=>m.win&&!m.bye).length;
+    if(!v.practice||v.sig!==sig){
+      const r=views.tournament=group();r.id="DEMO";r.sig=sig;r.practice=true;
+      r.map=localDraw(data,run);paintField("tournament");paint();
+    }
+    return;
+  }
+  const done=data.matches.filter(m=>m.win&&!m.bye).length;
+  const sig=data.status+":"+done+":"+data.players.map(p=>p.id).join(",");
+  const changed=views.tournament.id!==data.code;
+  sync("tournament",data.code,sig);
+  if(ownChanged||changed)personalRead();
+  if(changed)paint();
+}
+function arena(id,status){
+  const changed=views.arena.id!==id||views.arena.sig!==status;
+  sync("arena",id,status);
+  if(changed&&status==="finished")personalRead();
+}
+function clear(kind){
+  views[kind]=group();
+  if(kind==="tournament"){practice=false;tournament=null}
+  paint();
+}
+function refresh(){
+  personalRead();
+  const kind=q("playMode")?.value;
+  if(views[kind])pull(kind,views[kind]);
+}
+function activate(){
+  const panel=q("pi39");
+  if(!panel)return;
+  q("pi39again").addEventListener("click",refresh);
+  if(q("aiVerdict"))new MutationObserver(()=>practiceDisplay(training())).observe(q("aiVerdict"),{childList:true});
+  q("playMode")?.addEventListener("change",()=>{paint();if(!personal&&!refreshing)personalRead()});
+  q("lang").addEventListener("change",()=>{paint();paintField("arena");paintField("tournament")});
+  document.addEventListener("visibilitychange",()=>{if(!document.hidden&&!panel.hidden)refresh()});
+  window.addEventListener("online",refresh);
+  paint();
+  if(me()&&!refreshing&&!personal)refresh();
+}
+window.LBCPi39=Object.freeze({badge,arena,tour,clear,refresh,localMatch,fitArena});
+if(document.readyState==="complete")activate();else window.addEventListener("load",activate,{once:true});
+})();
+
 /* LiMATO Box Challenge • local tournament. No accounts, networking or storage. */
 (() => {
   "use strict";
@@ -423,7 +725,7 @@
   const summary = a => a.some(known) ? total(a) : "–";
   const cup = '<svg class="t36cup" viewBox="0 0 64 64" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M17 11H7c0 11 5 18 14 19m26-19h10c0 11-5 18-14 19M30 41v6l-7 6h18l-7-6v-6M19 58h26"/><path d="M16 6h32c0 21-4 35-16 35S16 27 16 6Z" fill="currentColor" fill-opacity=".12"/><path d="m32 13 2.4 6 6.4.4-5 4 1.6 6.3-5.4-3.5-5.4 3.5 1.6-6.3-5-4 6.4-.4Z" fill="currentColor" stroke="none"/></svg>';
   const svg = path => '<svg class="t36icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' + path + '"/></svg>';
-  const coin='<i class="tginko38" aria-hidden="true"></i>';
+
   const icons = {
     tree:svg("M3 3h6v6H3m0 6h6v6H3M9 6h7v12H9m7-6h5"),
     ranks:svg("M3 20v-9h6V4h6v10h6v6zM9 11v9m6-6v6"),
@@ -435,14 +737,7 @@
 
   function player(p, fallback = "–") {
     if (!p) return '<span class="t36wait">' + esc(fallback) + '</span>';
-    const c = String(p.country || "").toUpperCase();
-    const flags = window.LBCIdentity;
-    const i = flags?.codes?.indexOf(c) ?? -1;
-    const country = esc(flags?.displayName?.(c) || c);
-    const flag = i < 0 ? '<span class="t36unknown">◎</span>' :
-      '<span class="v0622-flag" role="img" aria-label="'+country+'" title="'+country+
-      '" style="background-position:-'+i%16*32+'px -'+Math.floor(i/16)*24+'px"></span>';
-    return '<span class="t36user">' + flag + '<bdi title="'+esc(p.name)+'">'+esc(p.name)+'</bdi></span>';
+    return person39(p,"t36user",esc);
   }
 
   // Every slot is present from the start.
@@ -540,7 +835,7 @@
 
   // A single map for every branch. Large draws meet in the middle.
   function mapGeometry(v){
-    const {depth,size,get}=v, two=size>=16, step=232, h=106, pad=12, title=37;
+    const {depth,size,get}=v, two=size>=16, step=262, h=128, pad=12, title=37;
     const cols=two?depth*2-1:depth+1, rows=two?size/4:size/2;
     const width=cols*step-26+2*pad,height=title+rows*h+10;
     const cells=new Map(), headers=[],edges=[];
@@ -551,7 +846,7 @@
       const col=far?right-r+1:r-1;
       const span=two&&n===1?rows:2**(r-1);
       const center=title+h*(span*((s-1)%(two&&n>1?n/2:n)+.5));
-      return {x:x(col),y:center-48,far};
+      return {x:x(col),y:center-59,far};
     };
     for(let i=0;i<cols;i++){
       const r=two&&i>=depth?cols-i:i+1;
@@ -562,13 +857,13 @@
       cells.set(key(m),p);
       if(m.r<depth){
         const q=slot(m.r+1, Math.ceil(m.slot/2));
-        const start=p.x+(p.far?0:206),end=q.x+(p.far?206:0);
-        edges.push('M'+start+' '+(p.y+48)+' H'+(start+end)/2+' V'+(q.y+48)+' H'+end);
+        const start=p.x+(p.far?0:236),end=q.x+(p.far?236:0);
+        edges.push('M'+start+' '+(p.y+59)+' H'+(start+end)/2+' V'+(q.y+59)+' H'+end);
       }
     }
     const final=cells.get(depth+"-1");
-    const award=two?{x:final.x,y:final.y+124}:{x:x(depth),y:final.y-6};
-    edges.push(two?'M'+(final.x+103)+' '+(final.y+96)+' v28':'M'+(final.x+206)+' '+(final.y+48)+' h26');
+    const award=two?{x:final.x,y:final.y+146}:{x:x(depth),y:final.y-6};
+    edges.push(two?'M'+(final.x+118)+' '+(final.y+118)+' v28':'M'+(final.x+236)+' '+(final.y+59)+' h26');
     return {width,height,cells,headers,edges,award};
   }
   function mapAward(v){
@@ -635,7 +930,7 @@
     }
     function go(k){
       const pos=cells.get(k); if(!pos)return;
-      paint(Math.max(scale,Math.min(1.12,(port.clientWidth-24)/206)),[pos.x+103,pos.y+48]);
+      paint(Math.max(scale,Math.min(1.12,(port.clientWidth-24)/236)),[pos.x+118,pos.y+59]);
       art.querySelector(".tmark38")?.classList.remove("tmark38");
       cards.get(k)?.classList.add("tmark38");
     }
@@ -678,7 +973,7 @@
       if(scale<.39&&e.detail){
         const rect=port.getBoundingClientRect();
         const point=[(port.scrollLeft+e.clientX-rect.left-ox)/scale,(port.scrollTop+e.clientY-rect.top-oy)/scale];
-        paint(Math.min(1,(port.clientWidth-18)/206),point);
+        paint(Math.min(1,(port.clientWidth-18)/236),point);
         e.stopPropagation();e.preventDefault();
       }
     },true);
@@ -715,7 +1010,7 @@
         return '<div class="t36tr'+(own ? " t36mine" : "")+(row.rank === 1 ? ' t36first' : '')+'" role="row">'+
           '<span role="cell">'+(row.rank ?? "–")+'</span><span role="cell">'+link+'</span>'+
           metrics.map(([k,label]) => '<span role="cell"><span class="t36metric">'+label+'</span>'+
-            (k==="score" && !row.count ? "–" : row[k])+(k==="slots" ? coin : "")+'</span>').join("")+'</div>';
+            (k==="score" && !row.count ? "–" : row[k])+(k==="slots" ? coin39() : "")+'</span>').join("")+'</div>';
       }).join("")+'</div><p class="t36hint">'+t(
         "Igralci, ki izpadejo v istem krogu, si delijo mesto. Točke že vključujejo pribitke. Izberi igralca za pregled tekem.",
         "Players eliminated in the same stage share a place. Scores include fees. Select a player to see their matches.")+
@@ -763,7 +1058,7 @@
     return '<div class="t36filters"><select data-pick="person" aria-label="'+t("Igralec","Player")+'">'+
       '<option value="">'+t("Vsi igralci","All players")+'</option>'+
       Array.from(people.values()).map(p => '<option value="'+Number(p.id)+'"'+(ui.filter === p.id ? ' selected' : '')+'>'+
-        esc(p.name)+' · '+esc(p.country)+'</option>').join("")+'</select>'+
+        esc(p.name)+' · '+esc(country39(p.country))+'</option>').join("")+'</select>'+
       '<div class="t36steps"><button type="button" data-step="-1" aria-label="'+t("Prejšnja tekma","Previous match")+
       '"'+(index<=0 ? ' disabled' : '')+'>'+icons.back+'</button>'+
       '<select data-pick="game" aria-label="'+t("Tekma","Match")+'">'+games.map(g =>
@@ -783,7 +1078,7 @@
     const row = v.rows.get(v.champ.id);
     return '<div class="t36crown" role="status">'+cup+'<div class="t36honor"><span>'+
       v.t("Zmagovalec turnirja","Tournament champion")+'</span>'+player(v.champ)+'</div>'+
-       '<b class="tcoins38">'+coin+'<span>'+row.slots+' '+v.t("slotov","slots")+'</span></b></div>';
+       '<b class="tcoins38">'+coin39()+'<span>'+row.slots+' '+v.t("slotov","slots")+'</span></b></div>';
   }
 
   function create(el,code) {
@@ -799,6 +1094,7 @@
     let v, previous, priorCrown, priorTabs, priorBody;
     let map, mapped, language;
     function draw() {
+      fit39(root);
       const t = v.t;
       const top = crown(v);
       if (top !== priorCrown) { hero.innerHTML=top; priorCrown=top; }
@@ -809,7 +1105,7 @@
       const selector = active?.getAttributeNames().find(k => k.startsWith("data-"));
       const value = selector && active.getAttribute(selector);
       if (navigation !== priorTabs) { tabs.innerHTML=navigation; priorTabs=navigation; }
-      if(map&&ui.tab==="tree"&&language===root.lang&&mapped.size===v.size){
+      if(map&&ui.tab==="tree"&&language===locale39()&&mapped.size===v.size){
         if(mapped!==v) map.refresh(v,mapped);
         mapped=v;
         return;
@@ -820,7 +1116,7 @@
         body.innerHTML=next;
         priorBody=next;
         if(ui.tab==="tree"){
-          map=attachMap(body,ui,v);mapped=v;language=root.lang;
+          map=attachMap(body,ui,v);mapped=v;language=locale39();
         }
         const list=body.querySelector(".t36long");
         if (list) {
@@ -882,7 +1178,7 @@
 
     return {root,code,destroy(){map?.destroy()},update(state,lang) {
       // Dice animation and clock updates have no impact on the bracket.
-      const hash=JSON.stringify([lang,state.status,state.size,state.rounds,state.me,state.players,state.matches]);
+      const hash=JSON.stringify([lang,locale39(),state.status,state.size,state.rounds,state.me,state.players,state.matches]);
       if (hash === previous) return;
       const next = model(state,lang);
       const fresh = !v || v.size!==next.size ||
@@ -916,7 +1212,7 @@
 })();
 
 ;
-/* LiMATO Box Challenge 0.6.38 • Turnir. Only a practice score is available. */
+/* LiMATO Box Challenge 0.6.39 • Turnir. Only a practice score is available. */
 (()=>{
 "use strict";
 const q=id=>document.getElementById(id), isPreview=!!window.LBCT36Preview;
@@ -938,11 +1234,7 @@ const cup=`<svg aria-hidden="true" class="tcup" width="72" height="72" viewBox="
 <path d="M48 23L51 31L60 32L53 38L55 47L48 42L41 47L43 38L36 32L45 31Z" fill="#613056"/>
 <path d="M31 22Q32 47 45 52" stroke="white" opacity=".54" stroke-width="2.5"/><path d="M19 54L21 59L26 61L21 63L19 68L17 63L12 61L17 59ZM77 54L79 59L84 61L79 63L77 68L75 63L70 61L75 59Z" fill="#ffe1a3"/></svg>`;
 const tag=(id,txt,cls="",disabled=false)=>`<button type="button" class="${cls}" id="t36-${id}" ${disabled?"disabled":""}>${txt}</button>`;
-function flag(c){
-  const i=window.LBCIdentity.codes.indexOf(c), title=esc(window.LBCIdentity.displayName(c));
-  return i<0?"":`<span class="v0622-flag" role="img" aria-label="${title}" title="${title}" style="background-position:-${i%16*32}px -${Math.floor(i/16)*24}px"></span>`;
-}
-const player=p=>p?`<span class="tplayer">${flag(p.country)}<bdi>${esc(p.name)}</bdi></span>`:"—";
+const player=p=>p?person39(p,"tplayer",esc):"—";
 const getPlayer=id=>room.players.find(p=>p.id===id);
 const mine=m=>m.a===room.me||m.b===room.me;
 const lost=()=>room.withdrawn===room.me||room.matches.some(m=>mine(m)&&m.win&&m.win!==room.me);
@@ -962,7 +1254,7 @@ function message(text="",recover=false){
 function terms(){
   const future=t("V pripravi","In development");
   return `<div class="tprizes">
-    <div><b><i class="tginko38" aria-hidden="true"></i> ${t("LiMATO sloti","LiMATO slots")}</b>
+    <div><b>${coin39()} ${t("LiMATO sloti","LiMATO slots")}</b>
     <span>${t("10 slotov za zmago v dvoboju in še 30 za naslov. Veljajo le na tem turnirju in nimajo denarne vrednosti.","10 slots per match win and 30 extra for the title. For this tournament only, no cash value.")}</span></div>
     <div class="tsoon">${moneyModes.map(m=>`<button type="button" disabled>${m.unit} · ${future}</button>`).join("")}</div></div>`;
 }
@@ -1155,7 +1447,7 @@ function result38(){
     <div class="tfinhead38"><span>${stage(m.r,room.players.length)} · ${win?t("Zmaga","Victory"):t("Poraz","Defeat")}</span><span>${t("Skupaj","Total")}</span></div>
     ${line(me)}${line(opp)}
     <div class="tfinfoot38"><span>${note} · ${t("Zmagovalec","Winner")} <bdi>${esc(getPlayer(m.win)?.name)}</bdi></span>
-    <span class="tmycoins38"><i class="tginko38" aria-hidden="true"></i>${t("Moji sloti","My slots")} <b>${slots}</b></span>
+    <span class="tmycoins38">${coin39()}${t("Moji sloti","My slots")} <b>${slots}</b></span>
     <div>${tag("recap",t("Moje runde","My rounds"),"tquiet")}
       ${live?tag("spectate",follow38?t("Skrij prenos","Hide live match"):t("Spremljaj v živo","Watch live"),"tquiet"):""}
     </div></div></section>`;
@@ -1247,6 +1539,7 @@ function render(force=false){
   const sig=JSON.stringify([lang(),room?.code,room?.status,b,following&&room?.watch,following,room?.rules38,d?.m.r,d?.m.slot,d?.pos,d?.reveal,room?.status==="lobby"?room.players:null,b?current():room?.matches.filter(mine),lastPoint]);
   if(force||sig!==lastCard){
     lastCard=sig;
+    fit39(live);
     openRules=!!q("t36-rules")?.open;
     const mixed=room?.players?.some(p=>p.ai);
     live.innerHTML=panelHtml()+(mixed?`<p class="t37note">${t("V tem turnirju sodelujejo tudi računalniški igralci.","This tournament includes computer players.")}</p>`:"");
@@ -1290,6 +1583,7 @@ function render(force=false){
 function delay(ms){return new Promise(resolve=>setTimeout(resolve,ms))}
 function reset(keep=false){
   ++seq;follow38=false;viewing=null;lastSound="";lastSave=0;const had=!!room;
+  window.LBCPi39?.clear("tournament");
   room=null;offline=false;picked=[];invite="";runId="";lastPoint="";lastCard="";
   if(had&&!keep)store(null);
   if(location.hash.startsWith("#turnir="))try{history.replaceState(null,"",location.pathname+location.search)}catch{}
@@ -1335,6 +1629,7 @@ function accept(data,action,before){
     if(hint)lastPoint=hint;
   }
   room=data;
+  window.LBCPi39?.tour(data,offline,runId,resolved||action==="leave");
   if(data.status==="cancelled"){store(null)}
   else if(action!=="leave"||offline){
     if(offline){
@@ -1542,6 +1837,7 @@ function boot(){
   panel.innerHTML='<p id="t36-msg" role="status" hidden></p><p id="t36-flash" role="status" hidden></p><div id="t36-live"></div><div id="t36-results" hidden></div><div id="t36-how"></div>';
   q("extrasMount").after(panel);
   panel.addEventListener("click",e=>{
+    if(e.target.closest(".tslot39")){showSlot39();return}
     const button=e.target.closest("[data-game],[data-watch38]");
     if(button&&room?.paced&&room.status==="playing"&&!ownLive()){
       const [r,slot]=(button.dataset.game||button.dataset.watch38).split("-").map(Number);
@@ -1604,4 +1900,6 @@ function boot(){
   });
 }
 if(document.readyState==="complete")boot();else window.addEventListener("load",boot,{once:true});
+})();
+
 })();
