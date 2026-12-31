@@ -58,6 +58,216 @@
 
 <link rel="stylesheet" href="vega.css?v=0629">
 <link rel="stylesheet" href="turnir.css?v=0639">
+<style id="dice-tools-39b">
+/* The clock and dice picker sit just above Roll and Close. */
+#game #diceSwitch{
+ display:grid;grid-template-columns:clamp(62px,17vw,120px) minmax(0,1fr) clamp(90px,25vw,180px);
+ align-items:center;justify-content:normal;gap:8px;
+ padding:7px 9px;margin:9px 0 6px;min-width:0;
+ background:linear-gradient(112deg,#31144c,#241037 76%);border:1px solid #91659f;
+ border-radius:12px;box-shadow:inset 0 1px #ffffff12;font-family:"Segoe UI",Arial,sans-serif;
+ font-variant-numeric:tabular-nums;overflow-anchor:none
+}
+#game #diceSwitch[hidden],#game #diceSwitch [hidden]{display:none!important}
+#game #diceSwitch #aiTurnTimerWrap{
+ display:grid;align-content:center;justify-items:center;align-self:stretch;
+ min-width:0;padding:0!important;margin:0;
+ border:0;background:#160924aa;border-radius:8px!important;color:#ffda8b;font-weight:750
+}
+#game #diceSwitch .ds-sr{
+ position:absolute;width:1px;height:1px;overflow:hidden;white-space:nowrap;clip-path:inset(50%)
+}
+#game #diceSwitch #dsTimeLabel{font-size:12px;line-height:1.26;letter-spacing:.045em;font-weight:600;color:#efe2ff}
+#game #diceSwitch #aiTurnTimer{font-size:clamp(18px,5.2vw,26px);font-weight:750;line-height:1.22;letter-spacing:0;white-space:nowrap}
+#game #diceSwitch.ds-urgent #aiTurnTimer{color:#ff9799}
+#game #diceSwitch.ds-urgent #aiTurnTimerWrap{box-shadow:inset 0 0 0 1px #f78576;background:#481331}
+#game #dsPick{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;min-width:0}
+#game #dsPick .ds-caption{
+ display:flex;align-items:center;justify-content:center;gap:6px;min-width:0;
+ font-size:13px;font-weight:600;color:#fbf0ff;line-height:1.2
+}
+#game #dsState{flex:none;color:#ffdc8d;font-weight:750}
+#game #dsCounts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
+#game #diceSwitch button{
+ box-sizing:border-box;min-height:44px;min-width:0;width:100%;margin:0;padding:1px 3px;border-radius:8px;
+ color:#f7ecff;background:linear-gradient(#54306c,#351c50);
+ border:1px solid #9a76b3;box-shadow:inset 0 1px #ffffff14;
+ line-height:1.13;font-size:19px;font-weight:700;letter-spacing:0;
+ touch-action:manipulation;cursor:pointer;-webkit-tap-highlight-color:transparent
+}
+#game #diceSwitch button:focus-visible{outline:2px solid #a6ffeb;outline-offset:1px}
+#game #diceSwitch button:disabled{opacity:.62;cursor:default}
+#game #dsCounts button.ds-current{border:2px solid #ffd67c}
+#game #dsCounts button[aria-pressed=true]{
+ background:linear-gradient(145deg,#fff1ad,#e7a74f);color:#341638;
+ border:1px solid #ffe6a3;box-shadow:inset 0 -2px #c08530;opacity:1
+}
+#game #diceSwitch #change{
+ display:flex;flex-direction:column;justify-content:center;align-items:center;align-self:stretch;
+ gap:3px;white-space:normal;overflow-wrap:anywhere;font-size:14px;color:#fff4d9;
+ background:linear-gradient(#59316e,#38194e);border-color:#b99170
+}
+#game #change #dsFee{font-size:18px;line-height:1.05;font-weight:800;color:#ffdc86}
+#game #diceSwitch.ds-pending #change:enabled{color:#2c1336;background:linear-gradient(140deg,#ffe9a1,#efb657);border-color:#ffea9e}
+#game #diceSwitch.ds-pending #change #dsFee{color:#3d1a42}
+#game #diceSwitch button:active:enabled{filter:brightness(1.13)}
+#game #diceSwitch+.controls{margin-top:5px}
+#game #diceSwitch+.controls button{touch-action:manipulation}
+#game #dsState:empty{display:none}
+#t36-live .tbottom.ds-tour{
+ display:grid;grid-template-columns:58px minmax(0,1fr) clamp(85px,24vw,145px);gap:7px;align-items:stretch;
+ margin:10px auto 0;max-width:620px
+}
+#t36-live .ds-tour-count{display:grid;align-content:center;justify-items:center;gap:2px;font-size:12px;color:#eedafa}
+#t36-live .ds-tour-count b{color:#ffdc8d;font-size:19px;line-height:1.05}
+#t36-live .ds-tour-nums{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
+#t36-live .ds-tour button{
+ display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;
+ width:100%;min-width:0;margin:0;padding:2px;min-height:46px;font:700 18px/1.1 "Segoe UI",Arial,sans-serif;
+ color:#f7ecff;background:linear-gradient(#54306c,#351c50);
+ border:1px solid #9a76b3;border-radius:8px;touch-action:manipulation;letter-spacing:0
+}
+#t36-live .ds-tour .is-current{border:2px solid #ffd67c}
+#t36-live .ds-tour #t36-switch{font-size:13px;font-weight:700}
+#t36-live .ds-tour #t36-switch strong{font-size:16px}
+#t36-live .ds-tour button[aria-pressed=true],#t36-live .ds-tour #t36-switch:enabled{
+ background:linear-gradient(145deg,#fff1ad,#e7a74f);color:#341638;
+ border:1px solid #ffe6a3;box-shadow:inset 0 -2px #c08530;opacity:1
+}
+#t36-live .ds-tour+.tact{margin-top:7px}
+#t36-live .tnudge+.tbottom{justify-content:flex-end}
+@media(max-width:400px){
+ #t36-live .tbottom.ds-tour{grid-template-columns:42px minmax(0,1fr) 74px;gap:4px}
+ #t36-live .ds-tour #t36-switch{font-size:12px}
+ #t36-live .ds-tour-nums{gap:3px}
+}
+@media(min-width:651px){
+ #game #dsPick{grid-template-columns:minmax(100px,auto) minmax(175px,295px);justify-content:center;align-items:center;gap:14px}
+ #game #dsPick .ds-caption{font-size:14px;flex-wrap:wrap}
+}
+@media(max-width:650px){
+ #game #diceSwitch{gap:6px;padding:5px 6px;margin:6px 0}
+ #game #diceSwitch #change{font-size:clamp(12px,3.55vw,14px)}
+ #game #dsCounts{gap:4px}
+ #game #dsPick .ds-caption{font-size:12px;gap:4px}
+ #game #dsPick{gap:3px}
+ #game #diceSwitch+.controls{padding-inline-end:0;align-items:stretch;gap:6px;margin-bottom:7px}
+ #game #diceSwitch+.controls button{min-height:46px;line-height:1.15;padding:6px 4px;white-space:normal;overflow-wrap:anywhere}
+ #game.mobile-playing .controls:has(#next:not([hidden])) :is(#roll,#close){display:none!important}
+ #game.mobile-playing .controls #next:not([hidden]){grid-column:1/-1}
+ #game.mobile-playing{overflow-anchor:none}
+ #game.mobile-playing .arena{height:clamp(86px,14svh,106px)}
+ #game.mobile-playing #ai,#game.mobile-playing #message{margin:3px auto 0;min-block-size:2.55em;line-height:1.22;display:grid;align-content:center}
+ #game.mobile-playing .cards{margin-top:5px}
+ #game.mobile-playing .strip{font-variant-numeric:tabular-nums}
+}
+@media(max-width:375px){
+ #game #diceSwitch{grid-template-columns:56px minmax(0,1fr) 82px;padding-inline:4px;gap:4px}
+ #game #dsCounts{gap:3px}
+ #game #dsPick .ds-caption{font-size:11.5px}
+ #game #diceSwitch #change{font-size:12px}
+}
+@media(max-width:340px){
+ #game #diceSwitch{grid-template-columns:53px minmax(0,1fr) 76px}
+ #game #diceSwitch #aiTurnTimer{font-size:16px}
+ #game #dsHeading{font-size:11px}
+ #game #dsPick .ds-caption{gap:3px}
+ #game #diceSwitch #change{font-size:11.5px}
+}
+@media(max-height:700px) and (max-width:650px){
+ #game.mobile-playing .arena{height:84px}
+ #game.mobile-playing .felt{padding-block:5px}
+ #game.mobile-playing #ai,#game.mobile-playing #message{min-block-size:1.4em;font-size:12px}
+ #game.mobile-playing .cards>div{padding-block:3px}
+}
+@media(max-width:650px){
+ #game #dsPick .ds-caption{line-height:16px;min-height:16px}
+ #game #dsState{white-space:nowrap;line-height:16px}
+}
+</style>
+<style id="box-rows">
+/* Each rack fills a fixed set of slots. Closing a tile never removes its slot.
+   In the 15-tile box each tile spans two half-columns, leaving one half-column
+   free at either end of the second row. */
+#game :is(#tiles,#sampleTiles,#arenaWatchTiles,#t36-live .tgrid){
+  display:grid;direction:ltr;align-items:stretch;justify-content:center;
+  grid-template-columns:repeat(9,minmax(0,1fr));
+  inline-size:100%;max-inline-size:650px;min-inline-size:0;margin-inline:auto;
+  column-gap:clamp(3px,.64vw,8px);row-gap:13px;
+  container-type:inline-size;
+}
+#game :is(#tiles,#sampleTiles,#arenaWatchTiles,#t36-live .tgrid):has(>:nth-child(12):last-child){
+  grid-template-columns:repeat(12,minmax(0,1fr));
+  column-gap:clamp(2px,.5vw,6px);
+}
+#game :is(#tiles,#sampleTiles,#arenaWatchTiles,#t36-live .tgrid):has(>:nth-child(15):last-child){
+  grid-template-columns:repeat(16,minmax(0,1fr));
+}
+#game :is(#tiles,#sampleTiles,#arenaWatchTiles,#t36-live .tgrid):has(>:nth-child(15):last-child)>*{
+  grid-column:span 2;
+}
+#game :is(#tiles,#sampleTiles,#arenaWatchTiles,#t36-live .tgrid):has(>:nth-child(15):last-child)>:nth-child(9){
+  grid-column:2 / span 2;
+}
+#game :is(#tiles,#sampleTiles,#arenaWatchTiles,#t36-live .tgrid)>*{
+  box-sizing:border-box;min-width:0;width:100%;max-width:none;
+  padding-inline:0;white-space:nowrap;letter-spacing:0;
+  font-variant-numeric:lining-nums tabular-nums;touch-action:manipulation;
+}
+#game :is(#tiles,#sampleTiles)>.tile{
+  min-height:46px;aspect-ratio:auto;height:clamp(46px,7vw,72px)!important;
+  font-size:clamp(16px,5.25cqi,31px);
+}
+#game :is(#tiles,#sampleTiles):has(>:nth-child(12):last-child)>.tile,
+#game #t36-live .tgrid:has(>:nth-child(12):last-child)>button{
+  font-size:clamp(14px,4.7vw,25px);
+  font-size:clamp(14px,5.25cqi,25px);
+  border-radius:clamp(4px,1.3cqi,7px);
+}
+#game :is(#tiles,#sampleTiles)>.tile.selected{
+  transform:translateY(-4px);outline:2px solid #fff4bf;outline-offset:-1px;
+}
+#game :is(#tiles,#sampleTiles)>.tile::before{left:13%}
+#game :is(#tiles,#sampleTiles)>.tile::after{right:13%}
+#game #arenaWatchTiles{
+  column-gap:clamp(2px,.4vw,5px);row-gap:6px;min-height:0;
+}
+#game #arenaWatchTiles>.v060-watchTile{
+  display:grid;place-items:center;min-height:31px;padding:3px 0;
+  font-size:clamp(13px,4.6cqi,18px);line-height:1;border-radius:4px;
+}
+@media(max-width:740px){
+  #game :is(#tiles,#sampleTiles,#t36-live .tgrid){row-gap:11px}
+  #game :is(#tiles,#sampleTiles)>.tile{
+    height:clamp(46px,12.7vw,62px)!important;
+    font-size:clamp(16px,5.8cqi,26px);
+  }
+  #game :is(#tiles,#sampleTiles)>.tile::before,#game :is(#tiles,#sampleTiles)>.tile::after{
+    width:2px;height:2px;top:4px;
+  }
+  #game #t36-live .tgrid>button{min-height:46px}
+  #game #arenaWatch:not([hidden]){
+    grid-template-columns:minmax(0,1fr) minmax(0,1fr);
+    gap:9px 8px;padding:8px;
+  }
+  #game #arenaWatch .v0623-watchInfo{display:contents}
+  #game #arenaWatch .v0623-watchInfo h3{grid-area:1/1/2/-1;margin:0}
+  #game #arenaWatchTiles{grid-area:2/1/3/-1}
+  #game #arenaWatch .v060-watchMeta{grid-area:3/1;margin:0;align-self:start}
+  #game #arenaWatchMessage{grid-area:4/1;margin:0;align-self:start}
+  #game #arenaWatch .v0623-rollTray{grid-area:3/2/5/3;min-height:92px}
+}
+@media(max-width:390px){
+  #game :is(#tiles,#sampleTiles,#t36-live .tgrid):has(>:nth-child(12):last-child){
+    column-gap:1.5px;
+  }
+  #game #t36-live:has(.tgrid>:nth-child(12):last-child){padding-inline:6px}
+  #game #t36-live .twood:has(.tgrid>:nth-child(12):last-child){padding-inline:4px}
+}
+@media(pointer:coarse) and (max-width:960px) and (orientation:landscape){
+  #game :is(#tiles,#sampleTiles)>.tile{height:44px!important;min-height:44px;font-size:23px}
+}
+</style>
 </head>
 <body>
 <main class="app">
@@ -123,18 +333,24 @@
       <span id="lbc-match-fees" hidden></span>
       <span><b data-t="total">Skupaj</b>: <i id="total">0</i></span>
     </section>
+    <section class="switch" id="diceSwitch" aria-labelledby="dsHeading">
+      <div id="aiTurnTimerWrap">
+        <div class="ds-sr">⏱</div>
+        <span id="dsTimeLabel" aria-hidden="true">Čas</span>
+        <div id="aiTurnTimer" role="timer" dir="ltr">--:--</div>
+      </div>
+      <div id="dsPick">
+        <div class="ds-caption"><b id="dsHeading" data-t="switch">Menjava kock</b><span id="dsState" dir="ltr"></span></div>
+        <select id="diceChoice" disabled aria-labelledby="dsHeading"><option value="1">1 🎲</option><option value="2">2 🎲</option><option value="3">3 🎲</option><option value="4">4 🎲</option></select>
+        <div id="dsCounts" role="group" aria-labelledby="dsHeading" hidden></div>
+      </div>
+      <button id="change" type="button" disabled><span data-t="change">ZAMENJAJ</span><strong id="dsFee" dir="ltr">+2</strong></button>
+    </section>
     <section class="controls">
       <button id="roll" class="primary" disabled data-t="roll">VRZI KOCKE</button>
       <button id="close" disabled data-t="close">ZAPRI IZBRANE ŠTEVILKE</button>
       <button id="next" class="primary" hidden data-t="next">NASLEDNJA RUNDA</button>
       <button id="new" class="danger" disabled data-t="new">NOVA TEKMA</button>
-    </section>
-    <section class="switch" id="diceSwitch">
-      <div><b data-t="switch">Menjava kock</b><p>+2 • +3 • +4</p></div>
-      <div>
-        <select id="diceChoice" disabled><option value="1">1 🎲</option><option value="2">2 🎲</option><option value="3">3 🎲</option><option value="4">4 🎲</option></select>
-        <button id="change" disabled data-t="change">ZAMENJAJ</button>
-      </div>
     </section>
     <section class="layout" id="playArea">
       <section class="board">
@@ -180,7 +396,7 @@
     </div>
   </div>
 </main>
-<script src="script.js?v=0627"></script>
+<script src="script.js?v=0639c"></script>
 <script src="vega.js?v=0627"></script>
 <script src="supabase-config.js?v=063"></script>
 <script type="module" src="backend.js?v=0617"></script>
@@ -190,6 +406,6 @@
 <script src="arena-v061-patch.js?v=0639"></script>
 <script src="arena-v062-patch.js?v=0617"></script>
 <script src="arena-v063-ai-challenge.js?v=0630"></script>
-<script src="turnir.js?v=0639"></script>
+<script src="turnir.js?v=0639c"></script>
 </body>
 </html>

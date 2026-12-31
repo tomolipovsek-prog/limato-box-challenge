@@ -1341,7 +1341,6 @@ function detailsText(){return "Box 1–"+room.box+"  ·  "+room.rounds+" "+t("ru
 function showBoard(){
   const b=room.board,m=current(),other=getPlayer(m.a===room.me?m.b:m.a),left=m.a===room.me?m.sa:m.sb,right=m.a===room.me?m.sb:m.sa;
   const total=sumOf(b.rolled), rolling=!total;
-  const opts=[1,2,3,4].filter(d=>d!==b.dice).map(d=>`<option value="${d}">${d}</option>`).join("");
   return `<div class="tduel">
     <div class="tstage"><span>${offline?t("Preizkus","Practice"):esc(room.code)} · ${stage(b.r,room.players.length)} · ${t("Runda","Round")} ${b.round}/${room.rounds}</span>
     <time id="t36-clock"></time></div>
@@ -1352,19 +1351,23 @@ function showBoard(){
     </div>
     <div class="tscores"><strong class="tmymove38">${t("Na potezi si","Your turn")}</strong> ${t("Tvoje runde","Your rounds")}  ${Array.from({length:room.rounds},(_,i)=>`<span class="${i===left.length?"tnow":""}">${left[i]??"–"}</span>`).join("")} <b>${t("Pribitek","Penalty")} +${fees[b.changes]}</b></div>
     <div class="twood">
-      <div class="tgrid" style="--n:${room.box===9?9:Math.ceil(room.box/2)}">
+      <div class="tgrid" style="--n:${room.box===15?8:room.box===18?9:room.box}">
       ${Array.from({length:room.box},(_,i)=>{const a=b.open.includes(i+1); return `<button type="button" data-tile="${i+1}" class="${a?"":"tshut"}" aria-pressed="false" ${a&&!rolling?"":"disabled"}>${i+1}</button>`}).join("")}
       </div>
       <div class="twell"><div class="dice" id="t36-tray"></div></div>
       <div class="tread"><div>${t("Cilj","Target")}<b>${total||"–"}</b></div><div>${t("Izbrano","Selected")}<b id="t36-picked">0</b></div><div>${t("Preostanek","Remaining")}<b>${sumOf(b.open)+fees[b.changes]}</b></div></div>
     </div>
+    <div class="tbottom ds-tour">
+      <div class="ds-tour-count"><span>${t("Kocke","Dice")}</span><b>${b.dice}</b></div>
+      <div class="ds-tour-nums" role="group" aria-label="${t('Menjava kock','Change dice')}">
+        ${[1,2,3,4].map(n=>`<button type="button" data-amount="${n}" aria-pressed="${n===b.dice}" class="${n===b.dice?'is-current':''}" ${!rolling||b.changes>=3?"disabled":""}>${n}</button>`).join("")}
+      </div>
+      ${tag("switch",b.changes<3?t("Zamenjaj","Change")+"<strong>+"+[2,3,4][b.changes]+"</strong>":t("Menjave","Changes")+"<strong>3/3</strong>","",true)}
+    </div>
     <div class="tact">${tag("roll",t("Vrzi kocke","Roll dice"),rolling?"primary":"",!rolling)}
     ${tag("close",t("Zapri izbrane","Close selected"),rolling?"":"primary",true)}</div>
     <p class="tnudge" role="status">${rolling?t("Vrzi kocke ali pred metom zamenjaj njihovo število.","Roll the dice or change the dice count first."):t("Izberi številke, ki skupaj dajo ","Pick tiles that add up to ")+total+"."}</p>
-    <div class="tbottom"><div class="tentry"><label for="t36-dice">${t("Kocke","Dice")} <b>${b.dice}</b> →</label>
-    <select id="t36-dice" ${!rolling||b.changes>=3?"disabled":""}>${opts}</select>
-    ${tag("switch",b.changes<3?t("Menjava","Change")+" +"+[2,3,4][b.changes]:t("3 menjave","3 changes"),"",!rolling||b.changes>=3)}</div>
-    ${tag("leave",t("Predaj","Forfeit"),"tquiet")}</div></div>`;
+    <div class="tbottom">${tag("leave",t("Predaj","Forfeit"),"tquiet")}</div></div>`;
 }
 let follow38=false,viewing=null, lastSound="", lastSave=0;
 const now38=()=>Date.now()+offset;
@@ -1417,7 +1420,7 @@ function watchCard(){
     </div>
     <div class="tstatus38"><b>${t("Na potezi","On turn")} · ${esc(a.name)}</b><span>${mine(m)?t("Počakaj na svojo potezo","Wait for your turn"):t("V živo","Live")}</span></div>
     <div class="twood">
-      <div class="tgrid" style="--n:${room.box===9?9:Math.ceil(room.box/2)}">
+      <div class="tgrid" style="--n:${room.box===15?8:room.box===18?9:room.box}">
         ${Array.from({length:room.box},(_,i)=>`<button type="button" class="${b.open.includes(i+1)?"":"tshut"}" disabled>${i+1}</button>`).join("")}
       </div>
       <div class="twell"><div class="dice" id="t36-tray"></div></div>
@@ -1533,7 +1536,7 @@ function render(force=false){
   if(!isActive())return;
   const b=room?.board, live=q("t36-live"), view=q("t36-results");
   panel.lang=lang();panel.dir="ltr";
-  const oldDice=q("t36-dice")?.value;
+
   const following=!!room&&(!lost()||follow38);
   const d=following?drawState():null;
   const sig=JSON.stringify([lang(),room?.code,room?.status,b,following&&room?.watch,following,room?.rules38,d?.m.r,d?.m.slot,d?.pos,d?.reveal,room?.status==="lobby"?room.players:null,b?current():room?.matches.filter(mine),lastPoint]);
@@ -1571,7 +1574,7 @@ function render(force=false){
         hint.className="twait";hint.textContent=t("Kocke na voljo","Ready to roll")+"  ·  "+b.dice;
         tray.append(hint);
       }
-      if(oldDice&&Array.from(q("t36-dice").options).some(o=>o.value===oldDice))q("t36-dice").value=oldDice;
+
       selection();tick();
     }
   }
@@ -1805,7 +1808,20 @@ async function onClick(e){
   if(!room.board)return;
   if(room.board.deadline&&now38()>=Date.parse(room.board.deadline)){nextPoll=0;return}
   if(id==="roll")return run("roll");
-  if(id==="switch")return run("switch",{dice:+q("t36-dice").value});
+  if(b.dataset.amount||id==="switch"){
+    const state=room.board;
+    if(state.rolled.length||state.changes>=3)return;
+    const set=b.closest(".ds-tour");
+    if(!set)return;
+    if(b.dataset.amount){
+      for(const opt of set.querySelectorAll("[data-amount]"))opt.setAttribute("aria-pressed",String(opt===b));
+      q("t36-switch").disabled=Number(b.dataset.amount)===state.dice;
+      return;
+    }
+    const dice=Number(set.querySelector('[data-amount][aria-pressed="true"]')?.dataset.amount);
+    if([1,2,3,4].includes(dice)&&dice!==state.dice)return run("switch",{dice});
+    return;
+  }
   if(id==="close")return run("close",{tiles:picked.slice()});
 }
 function mode(){

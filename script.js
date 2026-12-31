@@ -119,9 +119,31 @@ function translate(){document.documentElement.lang=s.lang;document.documentEleme
 function renderHelp(){let h=H[s.lang]||H.en;let x=HX[s.lang]||HX.en;$('helpTitle').textContent=h.title;$('helpBody').innerHTML=`<section><h3>${h.goal}</h3><p>${h.goalText}</p></section><section><h3>${h.start}</h3><p>${h.startText}</p></section><section><h3>${h.turn}</h3><p>${h.turnText}</p></section><section><h3>${h.dice}</h3><p>${h.diceText}</p></section><section><h3>${h.rounds}</h3><p>${h.roundsText}</p></section><section><h3>${h.perfect}</h3><p>${h.perfectText}</p></section>${x.map(([a,b])=>`<section><h3>${a}</h3><p>${b}</p></section>`).join('')}<section><h3>${h.tip}</h3><p>${h.tipText}</p></section>`}
 function openHelp(){renderHelp();$('helpOverlay').hidden=false}
 function closeHelp(){$('helpOverlay').hidden=true}
-function arrangeMobile(){if(isMobile()){let sw=$('diceSwitch'),layout=$('playArea');if(sw&&layout&&layout.nextElementSibling!==sw)layout.after(sw)}}
-function focusPlay(){if(!isMobile())return;arrangeMobile();requestAnimationFrame(()=>{let c=document.querySelector('.controls');if(!c)return;let offset=Math.max(isIOS()?72:18,(document.querySelector(".strip")?.offsetHeight||0)+16);let top=c.getBoundingClientRect().top+window.scrollY-offset;window.scrollTo({top:Math.max(0,top),behavior:'smooth'})})}
-function setPlaying(v){$('game').classList.toggle('mobile-playing',v&&isMobile());if(v)focusPlay()}
+const compact45=matchMedia("(max-width:650px), (pointer:coarse) and (max-width:960px)");
+let playing45=false,scrollFrame45=0;
+function focusPlay(){
+  cancelAnimationFrame(scrollFrame45);
+  if(!playing45||!compact45.matches)return;
+  const board=s.open;
+  scrollFrame45=requestAnimationFrame(()=>{
+    if(!playing45||board!==s.open||!compact45.matches)return;
+    const c=$("diceSwitch"), bar=$("local44");
+    if(!c||!c.getClientRects().length)return;
+    const barTop=bar?.offsetHeight?Math.max(0,parseFloat(getComputedStyle(bar).top)||0):0;
+    const offset=Math.max(isIOS()?72:56,(document.querySelector(".strip")?.offsetHeight||0)+10+(bar?.offsetHeight||0)+barTop);
+    const top=c.getBoundingClientRect().top+window.scrollY-offset;
+    window.scrollTo({top:Math.max(0,Math.round(top)),behavior:"instant"});
+  });
+}
+function setPlaying(v){
+  playing45=v;
+  $("game").classList.toggle("mobile-playing",v&&compact45.matches);
+  if(v)focusPlay();else cancelAnimationFrame(scrollFrame45);
+}
+// Crossing the phone layout breakpoint adds or removes the header. Browser-bar height changes never recenter a roll.
+compact45.addEventListener?.("change",()=>setPlaying(playing45));
+const narrow45=matchMedia("(max-width:650px)");
+narrow45.addEventListener?.("change",()=>{if(playing45&&compact45.matches)focusPlay()});
 function setMsg(x){$("message").textContent=x}
 function lockSetup(v){["name","mode","rounds"].forEach(id=>$(id).disabled=v);$("start").disabled=v}
 function read(){s.max=+$("mode").value;s.rounds=+$("rounds").value;s.dice=defaultDice[s.max]}
@@ -137,7 +159,7 @@ function provoke(){let p=$("persona").value,a=A[s.lang]||A.en,m=a[p]||a.friend;$
 async function roll(){
   if(!s.active||s.rolling||s.rolled)return;
   const board=s.open;
-  focusPlay();s.rolling=true;$("roll").disabled=true;$("change").disabled=true;$("diceChoice").disabled=true;
+  s.rolling=true;$("roll").disabled=true;$("change").disabled=true;$("diceChoice").disabled=true;
   const vals=Array.from({length:s.dice},()=>1+Math.floor(Math.random()*6));
   showDice(vals);await sleep(900);
   // Timeout or a turn change may have replaced this board during the animation.
@@ -149,9 +171,63 @@ async function roll(){
 function closeNums(){if(sum(s.sel)!==s.target)return;s.open=s.open.filter(n=>!s.sel.includes(n));s.sel=[];s.target=null;s.rolled=false;$("target").textContent="–";$("selected").textContent="0";$("dice").innerHTML="";$("close").disabled=true;renderTiles();update();if(!s.open.length){s.perfect=true;finish(tr("perfect"))}else{$("roll").disabled=false;$("change").disabled=s.switches>=3;$("diceChoice").disabled=s.switches>=3;setMsg(tr("ok"))}}
 function changeDice(){if(!s.active||s.rolled||s.rolling)return;let n=+$("diceChoice").value;if(n===s.dice){setMsg(tr("differentDice"));return}if(s.switches>=3)return;s.penalty+=penaltySteps[s.switches];s.switches++;s.dice=n;update();setMsg(`${tr("switchDone")}: +${s.penalty}.`);$("ai").textContent="🤖 "+((A[s.lang]||A.en).paid);if(s.switches>=3){$("change").disabled=true;$("diceChoice").disabled=true}}
 function finish(reason){s.rolled=false;s.rolling=false;$("roll").disabled=true;$("close").disabled=true;$("change").disabled=true;$("diceChoice").disabled=true;let r=sum(s.open)+s.penalty;s.results.push(r);renderResults();update();onlineHook("progress",{round:s.round,roundScore:r,total:sum(s.results),rounds:s.rounds});if(s.perfect)celebrate();if(s.round>=s.rounds){s.active=false;setPlaying(false);lockSetup(false);$("new").disabled=false;$("next").hidden=true;let t=sum(s.results);saveBest(t);setMsg(`${reason} ${tr("end")}: ${t}.`);telemetry("finish_match",{box:s.max,rounds:s.rounds,total:t,language:s.lang});if($("playMode")?.value==="solo")window.LBCArenaV060.completedMatch("solo")}else{$("next").hidden=false;setMsg(`${reason} ${tr("score")}: ${r}.`)}}
-function nextRound(){s.round++;startRound();renderResults();focusPlay()}
+function nextRound(){s.round++;startRound();renderResults()}
 function renderResults(){$("results").innerHTML="";for(let r=1;r<=s.rounds;r++){let e=document.createElement("div");e.className="roundRow"+(r===s.round&&s.active?" current":"");e.innerHTML=`<span>${tr("round")} ${r}</span><b>${s.results[r-1]??"–"}</b>`;$("results").appendChild(e)}$("sum").textContent=sum(s.results);loadBest()}
 function update(){$("player").textContent=$("name").value.trim()||tr("player");$("round").textContent=`${s.round}/${s.rounds}`;$("diceCount").textContent=s.dice;$("penalty").textContent=s.penalty;$("total").textContent=sum(s.results);$("score").textContent=sum(s.open)+s.penalty}
 function key(){return`lbc-best-${s.max}-${s.rounds}`}function saveBest(v){let o=+localStorage.getItem(key());if(!o||v<o)localStorage.setItem(key(),v);loadBest()}function loadBest(){$("best").textContent=localStorage.getItem(key())||"–"}
 function celebrate(){$("celebrateTitle").textContent=tr("perfect");$("celebrateText").textContent=$("name").value;$("celebrate").hidden=false;for(let i=0;i<50;i++){let c=document.createElement("div");c.className="confetti";c.style.left=Math.random()*100+"vw";c.style.background=`hsl(${Math.random()*360} 80% 60%)`;c.style.animationDelay=Math.random()*.7+"s";document.body.appendChild(c);setTimeout(()=>c.remove(),3500)}}
-$("lang").onchange=e=>{s.lang=e.target.value;translate();renderResults();update();try{window.LBCBackend?.translateExtras?.(s.lang)}catch(err){}};$("start").onclick=startMatch;$("roll").onclick=roll;$("close").onclick=closeNums;$("next").onclick=nextRound;$("new").onclick=startMatch;$("change").onclick=changeDice;$("ok").onclick=()=>$("celebrate").hidden=true;$("help").onclick=openHelp;$("helpClose").onclick=closeHelp;$("helpOk").onclick=closeHelp;$("helpOverlay").onclick=e=>{if(e.target===$("helpOverlay"))closeHelp()};window.addEventListener("resize",arrangeMobile);translate();arrangeMobile();renderResults();update();loadBest();
+$("lang").onchange=e=>{s.lang=e.target.value;translate();renderResults();update();try{window.LBCBackend?.translateExtras?.(s.lang)}catch(err){}};$("start").onclick=startMatch;$("roll").onclick=roll;$("close").onclick=closeNums;$("next").onclick=nextRound;$("new").onclick=startMatch;$("change").onclick=changeDice;$("ok").onclick=()=>$("celebrate").hidden=true;$("help").onclick=openHelp;$("helpClose").onclick=closeHelp;$("helpOk").onclick=closeHelp;$("helpOverlay").onclick=e=>{if(e.target===$("helpOverlay"))closeHelp()};translate();renderResults();update();loadBest();
+
+/* Dice changes are confirmed by the original button and charged by the game. */
+(()=>{
+  const get=id=>document.getElementById(id);
+  const el=get('diceChoice'), bar=get('diceSwitch'), group=get('dsCounts'), confirm=get('change');
+  if(!el||!group||!confirm)return;
+  const buttons=Array.from(el.options,option=>{
+    const button=document.createElement('button');
+    button.type='button';
+    button.value=button.textContent=option.value;
+    button.addEventListener('click',()=>{
+      if(el.disabled||confirm.disabled||option.disabled||!s.active||s.rolled||s.rolling||s.switches>=penaltySteps.length)return;
+      el.value=option.value;
+      sync();
+    });
+    group.append(button);
+    return button;
+  });
+  const put=(element,value)=>{if(element.textContent!==value)element.textContent=value};
+  const attr=(element,name,value)=>{if(element.getAttribute(name)!==value)element.setAttribute(name,value)};
+  function sync(){
+    const canPick=!el.disabled&&!confirm.disabled&&s.active&&!s.rolled&&!s.rolling&&s.switches<penaltySteps.length;
+    const count=String(s.dice);
+    if(!canPick&&el.value!==count)el.value=count;
+    const chosen=el.value;
+    const pending=canPick&&chosen!==count;
+    bar.classList.toggle('ds-pending',pending);
+    const fee=penaltySteps[s.switches];
+    put(get('dsFee'),fee==null?'3/3':'+'+fee);
+    put(get('dsState'),pending?count+' → '+chosen:'');
+    put(get('dsTimeLabel'),s.lang==='sl'?'Čas':'Time');
+    attr(get('aiTurnTimer'),'aria-label',get('dsTimeLabel').textContent);
+    attr(confirm,'aria-label',tr('change')+' '+(pending?count+' → '+chosen+' ':'')+(fee==null?'3/3':tr('penalty')+' +'+fee));
+    for(const [i,b] of buttons.entries()){
+      const disabled=!canPick||el.options[i].disabled;
+      if(b.disabled!==disabled)b.disabled=disabled;
+      b.classList.toggle('ds-current',b.value===count);
+      attr(b,'aria-label',tr('dice')+' '+b.value);
+      attr(b,'aria-pressed',String(b.value===chosen));
+    }
+  }
+  const clock=get('aiTurnTimer');
+  const urgency=()=>bar.classList.toggle('ds-urgent',/^00:0[0-7]$/.test(clock.textContent.trim()));
+  new MutationObserver(urgency).observe(clock,{childList:true,characterData:true,subtree:true});
+  // Follow the existing round, turn ownership and spectator locks.
+  const watcher=new MutationObserver(sync);
+  for(const node of [confirm,el])watcher.observe(node,{attributes:true,attributeFilter:['disabled']});
+  watcher.observe(get('diceCount'),{childList:true,characterData:true,subtree:true});
+  get('lang').addEventListener('change',sync);
+  confirm.addEventListener('click',()=>queueMicrotask(sync));
+  sync();urgency();
+  el.hidden=true;group.hidden=false;
+})();
+
